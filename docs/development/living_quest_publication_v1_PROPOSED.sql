@@ -22,6 +22,26 @@ alter table canon.quest_publications enable row level security;
 alter table canon.quest_publication_events enable row level security;
 revoke all on canon.quest_publications,canon.quest_publication_events from public,anon,authenticated,service_role;
 
+-- Approvals describe exact content, not just the release identity. An
+-- in-place edit of any unpublished candidate invalidates all its approvals.
+-- The existing immutability/identity/hash guard remains authoritative.
+create function canon.clear_living_quest_approvals_v1()
+returns trigger language plpgsql set search_path='' as $
+begin
+ if new.document is distinct from old.document or
+    new.engine_content_hash is distinct from old.engine_content_hash then
+   new.editorial_approved_at:=null;
+   new.field_verified_at:=null;
+   new.media_cleared_at:=null;
+   new.published_at:=null;
+ end if;
+ return new;
+end $;
+revoke all on function canon.clear_living_quest_approvals_v1() from public,anon,authenticated,service_role;
+create trigger clear_living_quest_approvals_v1
+before update of document,engine_content_hash on canon.quest_releases
+for each row execute function canon.clear_living_quest_approvals_v1();
+
 -- Stable entry ID is the first published release's ID. Only public metadata;
 -- not an entitlement, document fetch, asset grant or a run rebinding.
 create function public.sideworld_living_quest_resolve_v1(p_entry uuid)
