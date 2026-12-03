@@ -1,0 +1,6 @@
+# Player current-page hero authorization — review proposal
+Production audit: current-page art uses the Studio-only private asset RPC, and the non-admin inventory only recognizes legacy media SHA references, not canonical screen.hero asset references. Valid private players therefore receive no page hero. The registered original remains private.
+
+Introduce a separate service-role-only reader, scoped to an entitled private release and exact canonical screen hero, approved rights, source draft/revision, format, dimensions, canonical path. Player must supply these selectors from the authenticated earned view, never browser input. Existing HTTP ownership, sequence, same-origin and byte-SHA checks remain mandatory. No changes to existing RPCs or grants, no data mutation.
+
+**Do not apply automatically.** Rehearse against restored production/staging with existing admin, entitled ordinary actor, revoked/foreign actor, wrong screen/asset and modified bytes. Confirm backup/restore readiness. Run verify.review.sql and verify negative scenarios. After explicit production authorization, register the reviewed migration through the normal Supabase migration workflow; deploy dependent Player PR only after checks. Rollback: revert Player first then drop this additive RPC. No R17 content change.
