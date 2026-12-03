@@ -12,3 +12,7 @@ Acceptance before activation:
 5. Green coordinated PR CI, owner merge, green main CI, existing production deployment workflow; then scoped metadata activation and fresh authenticated Solo playthrough. No publication or multiplayer change.
 
 Rollback: restore exact prior RPC definition using rollback candidate, or disable the optional metadata key with an approved CAS update. Never restore a full database solely to revert this feature. Full production backup readiness remains mandatory before migration.
+
+## Production migration (generated)
+
+`supabase/migrations/20261203132721_sideworld_franchise_intro_projection_v1.sql` is the CLI-generated form of the reviewed SQL. Production ledger version is assigned at apply time and the file is renamed afterwards if it differs (see #109).
