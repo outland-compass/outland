@@ -138,6 +138,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/sideworld-controlled-deployment
+          # Page hero RPC needs the Player release and visual registry tables.
+          mv supabase/migrations/*_sideworld_player_page_hero_v1.sql /tmp/sideworld-controlled-deployment/
           mv supabase/migrations/*_sideworld_player_runtime_v1.sql /tmp/sideworld-controlled-deployment/
           mv supabase/migrations/*_sideworld_qa_operator_audit_v1.sql /tmp/sideworld-controlled-deployment/
           # Keep completion V2 out of the deliberately V1-only atomic ledger rehearsal.
@@ -200,6 +202,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/sideworld-pending /tmp/v32-pending /tmp/studio-v0c-pending /tmp/studio-d3-pending /tmp/player-runtime-pending
+          # Page hero RPC needs the Player release and visual registry tables.
+          mv supabase/migrations/*_sideworld_player_page_hero_v1.sql /tmp/player-runtime-pending/
           mv supabase/migrations/20261002000*_sideworld_*.sql supabase/migrations/*_retire_legacy_universe_v0.sql /tmp/sideworld-pending/
           # SIDEWORLD Schema V3.2 is newer than 1B and the cleanup: apply it before Studio V0-C.
           mv supabase/migrations/20261006000*_sideworld_*.sql /tmp/v32-pending/
@@ -261,6 +265,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/staging-history /tmp/sideworld-pending /tmp/v32-pending /tmp/studio-v0c-pending /tmp/studio-d3-pending /tmp/player-runtime-pending
+          # Page hero RPC needs the Player release and visual registry tables.
+          mv supabase/migrations/*_sideworld_player_page_hero_v1.sql /tmp/player-runtime-pending/
           mv supabase/migrations/20260912*.sql supabase/migrations/20260913*.sql supabase/migrations/20260917*.sql supabase/migrations/20260919*.sql /tmp/staging-history/
           mv supabase/migrations/20261002000*_sideworld_*.sql supabase/migrations/*_retire_legacy_universe_v0.sql /tmp/sideworld-pending/
           mv supabase/migrations/20261006000*_sideworld_*.sql /tmp/v32-pending/
@@ -327,6 +333,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/pending
+          # Page hero RPC needs the Player release and visual registry tables.
+          mv supabase/migrations/*_sideworld_player_page_hero_v1.sql /tmp/pending/
           mv supabase/migrations/20260912*.sql supabase/migrations/20260913*.sql supabase/migrations/20260917*.sql supabase/migrations/20260919*.sql supabase/migrations/20261002000*_sideworld_*.sql supabase/migrations/*_retire_legacy_universe_v0.sql supabase/migrations/20261006000*_sideworld_*.sql supabase/migrations/20261007000*_sideworld_studio_*.sql supabase/migrations/20261008000*_sideworld_studio_*.sql supabase/migrations/20261008130544_*.sql supabase/migrations/20261008130547_*.sql supabase/migrations/20261008130549_*.sql supabase/migrations/20261008135838_*.sql supabase/migrations/20261008184928_*.sql supabase/migrations/20261009052334_*.sql supabase/migrations/*_sideworld_faction_media*.sql supabase/migrations/*_sideworld_quest_drafts*.sql /tmp/pending/
           mv supabase/migrations/*_sideworld_player_runtime*.sql /tmp/pending/
           mv supabase/migrations/*_sideworld_qa_operator_audit_v1.sql /tmp/pending/
