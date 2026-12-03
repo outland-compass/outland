@@ -134,4 +134,26 @@ returns jsonb language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.sideworld_catalog_list_v1(text,integer) from public,anon,authenticated;
 grant execute on function public.sideworld_catalog_list_v1(text,integer) to service_role;
+-- Only a trusted server with a verified actor can resolve a public slug.
+-- Reuse the exact approved projection and existing release entitlement.
+-- This is not a grant, a new publication pointer, or a public ID mapping.
+create function public.sideworld_catalog_resolve_v1(p_actor uuid,p_slug text)
+returns uuid language sql stable security definer set search_path='' as $catalog_resolve$
+ select r.id
+ from canon.quest_drafts d
+ join canon.quest_releases r on r.id=(d.catalog_metadata->>'previewReleaseId')::uuid
+   and r.source_draft_id=d.id and r.visibility='private'
+ where p_actor is not null and length(p_slug) between 1 and 80
+   and p_slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+   and d.catalog_metadata->>'slug'=p_slug
+   and d.catalog_metadata->>'visibility'='private-preview'
+   and d.catalog_metadata->>'approvedAt' is not null
+   and d.catalog_metadata->>'approvedBy' is not null
+   and canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
+     r.id,p_slug,'private-preview',d.catalog_metadata->>'publicTeaser')->>'fingerprint'
+       =d.catalog_metadata->>'approvedFingerprint'
+   and player.can_use_release_v1(p_actor,r.id)
+$catalog_resolve$;
+revoke all on function public.sideworld_catalog_resolve_v1(uuid,text) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_resolve_v1(uuid,text) to service_role;
 commit;

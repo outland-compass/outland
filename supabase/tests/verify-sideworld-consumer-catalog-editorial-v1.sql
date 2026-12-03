@@ -4,6 +4,9 @@ begin;
 insert into auth.users(id,instance_id,aud,role,email,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 values ('cc100000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000',
  'authenticated','authenticated','catalog-fixture@example.invalid','{}'::jsonb,'{}'::jsonb,now(),now());
+insert into auth.users(id,instance_id,aud,role,email,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+values ('cc100000-0000-4000-8000-000000000002','00000000-0000-0000-0000-000000000000',
+ 'authenticated','authenticated','catalog-player-fixture@example.invalid','{}'::jsonb,'{}'::jsonb,now(),now());
 insert into shared.user_roles(user_id,role,created_by) values
  ('cc100000-0000-4000-8000-000000000001','OWNER','cc100000-0000-4000-8000-000000000001');
 insert into universe.universes(id,slug,name,status,visibility) values
@@ -82,14 +85,32 @@ begin
  then raise exception 'Duplicated canonical data stored'; end if;
  if exists(select 1 from canon.quest_drafts where id=b and catalog_metadata ? 'publicTeaser')
  then raise exception 'Unnecessary teaser copy stored'; end if;
+ -- Resolve only the exact approved private release using existing entitlement.
+ if public.sideworld_catalog_resolve_v1(actor,sa) is distinct from release
+ then raise exception 'Authorized owner resolution failed'; end if;
+ if public.sideworld_catalog_resolve_v1(null,sa) is not null
+ or public.sideworld_catalog_resolve_v1(actor,sb) is not null
+ or public.sideworld_catalog_resolve_v1(actor,'missing-slug') is not null
+ or public.sideworld_catalog_resolve_v1('cc100000-0000-4000-8000-000000000002',sa) is not null
+ then raise exception 'Unavailable or unentitled listing resolved'; end if;
+ insert into player.private_access(release_id,actor_id,granted_by)
+ values(release,'cc100000-0000-4000-8000-000000000002',actor);
+ if public.sideworld_catalog_resolve_v1('cc100000-0000-4000-8000-000000000002',sa) is distinct from release
+ then raise exception 'Existing private grant not honored'; end if;
+ update player.private_access set revoked_at=now(),revoked_by=actor
+ where release_id=release and actor_id='cc100000-0000-4000-8000-000000000002';
+ if public.sideworld_catalog_resolve_v1('cc100000-0000-4000-8000-000000000002',sa) is not null
+ then raise exception 'Revoked grant still resolved'; end if;
  -- Simulate changed canonical city name in rollback-only fixture: no stale approval.
  update geo.cities set name='QA changed city' where id=city_id_a;
  if exists(select 1 from jsonb_array_elements(public.sideworld_catalog_list_v1(null,100)) j where j->>'slug'=sa)
  then raise exception 'Changed canonical data silently published'; end if;
+ if public.sideworld_catalog_resolve_v1(actor,sa) is not null then raise exception 'Stale listing resolved'; end if;
  result:=public.sideworld_catalog_commit_v1(actor,a,ar,release,sa,'hidden',null,1,null);
  if result->>'kind' is distinct from 'committed' then raise exception 'Hide failed'; end if;
  if exists(select 1 from jsonb_array_elements(public.sideworld_catalog_list_v1(null,100)) j where j->>'slug'=sa)
  then raise exception 'Hidden entry leaked'; end if;
+ if public.sideworld_catalog_resolve_v1(actor,sa) is not null then raise exception 'Hidden listing resolved'; end if;
  select md5(coalesce(string_agg(id::text||engine_content_hash||visibility||document::text,'|' order by id),'')) into new_hash
  from canon.quest_releases where source_draft_id in(a,b);
  if old_hash is distinct from new_hash then raise exception 'Existing release changed'; end if;
@@ -98,6 +119,9 @@ begin
  or has_table_privilege('service_role','canon.quest_drafts','update')
  or has_function_privilege('anon','public.sideworld_catalog_list_v1(text,integer)','execute')
  or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text)','execute')
+ or has_function_privilege('anon','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
+ or has_function_privilege('authenticated','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
+ or not has_function_privilege('service_role','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
  then raise exception 'Unsafe grants'; end if;
  raise notice 'PASS: catalog projection, no duplicates, role/CAS, hidden/stale/cross-quest denial, unchanged releases';
 end $catalog_test$;
