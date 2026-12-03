@@ -164,34 +164,34 @@ revoke all on function public.sideworld_catalog_resolve_v1(uuid,text) from publi
 grant execute on function public.sideworld_catalog_resolve_v1(uuid,text) to service_role;
 -- Admin-only selection list. No private Storage path is exposed to the UI.
 create function public.sideworld_catalog_cover_candidates_v1(p_actor uuid,p_draft uuid)
-returns jsonb language sql stable security definer set search_path='' as $
+returns jsonb language sql stable security definer set search_path='' as $$
  select coalesce(jsonb_agg(jsonb_build_object('id',a.id,'revision',a.revision,
   'briefId',a.brief_id,'assetVersion',a.asset_version,'rightsNote',a.rights_note)
   order by a.revision desc,a.asset_version desc,a.id),'[]'::jsonb)
  from canon.quest_visual_assets a
  where a.draft_id=p_draft and a.visual_role='cover' and a.approval_status='approved'
  and exists(select 1 from shared.user_roles where user_id=p_actor and role::text in ('OWNER','ADMIN'))
-$;
+$$;
 revoke all on function public.sideworld_catalog_cover_candidates_v1(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.sideworld_catalog_cover_candidates_v1(uuid,uuid) to service_role;
 
 -- Dedicated trusted-server lookup. The caller must verify bytes before serving
 -- them and must never serialize this internal descriptor to a public client.
 create function public.sideworld_catalog_cover_v1(p_slug text)
-returns jsonb language sql stable security definer set search_path='' as $
+returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('storageBucket',a.storage_bucket,'storagePath',a.storage_path,
    'sourceSha256',a.source_sha256,'mimeType',a.mime_type)
  from canon.quest_drafts d
  join canon.quest_visual_assets a on a.id=(d.catalog_metadata->>'coverAssetId')::uuid
   and a.draft_id=d.id and a.visual_role='cover' and a.approval_status='approved'
- where length(p_slug) between 1 and 80 and p_slug ~ '^[a-z0-9]+(-[a-z0-9]+)*
+ where length(p_slug) between 1 and 80 and p_slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
   and d.catalog_metadata->>'slug'=p_slug
   and d.catalog_metadata->>'visibility' in ('coming-soon','private-preview')
   and d.catalog_metadata->>'approvedAt' is not null and d.catalog_metadata->>'approvedBy' is not null
   and canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
     (d.catalog_metadata->>'previewReleaseId')::uuid,p_slug,d.catalog_metadata->>'visibility',
     d.catalog_metadata->>'publicTeaser',a.id)->>'fingerprint'=d.catalog_metadata->>'approvedFingerprint'
-$;
+$$;
 revoke all on function public.sideworld_catalog_cover_v1(text) from public,anon,authenticated;
 grant execute on function public.sideworld_catalog_cover_v1(text) to service_role;
 commit;
