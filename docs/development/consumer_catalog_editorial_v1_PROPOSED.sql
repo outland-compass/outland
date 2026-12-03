@@ -1,119 +1,135 @@
--- REVIEW / STAGING ONLY. Not an auto-applied migration.
--- Independent editorial listing; canonical quest identity and gameplay authority remain unchanged.
+-- PROPOSAL / STAGING REVIEW ONLY. No new catalog table.
 begin;
-create table canon.quest_catalog_entries (
- draft_id uuid primary key references canon.quest_drafts(id) on delete restrict,
- slug text not null unique check (char_length(slug) between 1 and 80 and slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
-   and slug !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'),
- visibility text not null check (visibility in ('hidden','coming-soon','private-preview')),
- title text not null check (char_length(title) between 1 and 120),
- premise text not null check (char_length(premise) between 1 and 500),
- duration text check (char_length(duration) between 1 and 60),
- distance text check (char_length(distance) between 1 and 60),
- difficulty text check (char_length(difficulty) between 1 and 60),
- generation bigint not null check (generation>0),
- updated_by uuid not null references auth.users(id) on delete restrict,
- updated_at timestamptz not null default now(),
- approved_by uuid references auth.users(id) on delete restrict,
- approved_at timestamptz,
- check ((visibility='hidden' and approved_by is null and approved_at is null)
-     or (visibility<>'hidden' and approved_by is not null and approved_at is not null))
-);
-alter table canon.quest_catalog_entries enable row level security;
-revoke all on canon.quest_catalog_entries from public,anon,authenticated,service_role;
+alter table canon.quest_drafts add column catalog_metadata jsonb not null default '{}'::jsonb
+ check(jsonb_typeof(catalog_metadata)='object' and pg_column_size(catalog_metadata)<=4096);
+create unique index quest_drafts_catalog_slug_v1 on canon.quest_drafts ((catalog_metadata->>'slug'))
+ where catalog_metadata ? 'slug';
 
--- Caller must be the trusted Studio backend, with an independently authenticated
--- actor. Explicit editor action approves exactly this public copy, not a release.
-create function public.sideworld_catalog_commit_v1(
- p_actor uuid,p_draft uuid,p_slug text,p_visibility text,p_copy jsonb,p_expected_generation bigint
-) returns jsonb language plpgsql security definer set search_path='' as $$
-declare e canon.quest_catalog_entries; kv record; next_generation bigint;
+-- Private helper: derive only the reviewed fields, never return the document.
+-- Pin source revision; preview pins an exact existing private release too.
+create function canon.catalog_projection_v1(p_draft uuid,p_revision integer,p_release uuid,
+ p_slug text,p_status text,p_teaser text)
+returns jsonb language plpgsql stable set search_path='' as $$
+declare d canon.quest_drafts; r canon.quest_releases; doc jsonb;
+ city text; franchise text; series text; title text; teaser text; duration text; difficulty text;
+ entry jsonb; fingerprint text;
 begin
- if p_actor is null or not exists(select 1 from shared.user_roles
-   where user_id=p_actor and role::text in ('OWNER','ADMIN')) then
-  return jsonb_build_object('kind','unavailable');
- end if;
- if p_expected_generation is null or p_expected_generation<0 or p_expected_generation>=9223372036854775807
-  or p_visibility is null or p_visibility not in ('hidden','coming-soon','private-preview')
-  or p_slug is null or char_length(p_slug)>80 or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+ if p_revision is null or p_revision<=0 or p_status is null
+  or p_status not in ('coming-soon','private-preview')
+  or p_slug is null or length(p_slug)>80 or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
   or p_slug ~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
-  or p_copy is null or jsonb_typeof(p_copy)<>'object' or pg_column_size(p_copy)>4096
- then return jsonb_build_object('kind','invalid'); end if;
- if not (p_copy ? 'title' and p_copy ? 'premise') then return jsonb_build_object('kind','invalid'); end if;
- for kv in select key,value from jsonb_each(p_copy) loop
-  if kv.key not in ('title','premise','duration','distance','difficulty')
-    or jsonb_typeof(kv.value)<>'string'
-    or char_length(btrim(kv.value#>>'{}')) not between 1 and
-       (case kv.key when 'title' then 120 when 'premise' then 500 else 60 end)
-    or (kv.value#>>'{}') ~ '[[:cntrl:]<>]'
-    or (kv.value#>>'{}') ~* '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
-  then return jsonb_build_object('kind','invalid'); end if;
- end loop;
- -- Serialize writes by the already-existing canonical quest identity.
- perform 1 from canon.quest_drafts d where d.id=p_draft for update;
- if not found then return jsonb_build_object('kind','unavailable'); end if;
- select * into e from canon.quest_catalog_entries where draft_id=p_draft;
- if coalesce(e.generation,0)<>p_expected_generation or
-   (e.draft_id is not null and e.slug<>p_slug)
- then return jsonb_build_object('kind','conflict'); end if;
- if p_visibility='private-preview' and not exists(
-   select 1 from canon.quest_releases r where r.source_draft_id=p_draft
-    and r.visibility in ('private','private_qa') and r.document->>'contractVersion'='1'
-    and r.document->>'screenModelVersion'='1')
- then return jsonb_build_object('kind','preview_unavailable'); end if;
- next_generation:=p_expected_generation+1;
- begin
-  insert into canon.quest_catalog_entries(draft_id,slug,visibility,title,premise,duration,distance,difficulty,
-   generation,updated_by,updated_at,approved_by,approved_at)
-  values(p_draft,p_slug,p_visibility,btrim(p_copy->>'title'),btrim(p_copy->>'premise'),
-   btrim(p_copy->>'duration'),btrim(p_copy->>'distance'),btrim(p_copy->>'difficulty'),
-   next_generation,p_actor,now(),case when p_visibility<>'hidden' then p_actor end,
-   case when p_visibility<>'hidden' then now() end)
-  on conflict(draft_id) do update set visibility=excluded.visibility,title=excluded.title,
-   premise=excluded.premise,duration=excluded.duration,distance=excluded.distance,difficulty=excluded.difficulty,
-   generation=excluded.generation,updated_by=excluded.updated_by,updated_at=excluded.updated_at,
-   approved_by=excluded.approved_by,approved_at=excluded.approved_at;
- exception when unique_violation then return jsonb_build_object('kind','conflict');
- end;
- return jsonb_build_object('kind','committed','slug',p_slug,'generation',next_generation,'status',p_visibility);
+  or (p_status='coming-soon' and p_release is not null)
+  or (p_status='private-preview' and p_release is null)
+ then return null; end if;
+ select * into d from canon.quest_drafts where id=p_draft and status='draft';
+ if not found then return null; end if;
+ if p_status='private-preview' then
+  select * into r from canon.quest_releases where id=p_release and source_draft_id=d.id
+   and source_revision=p_revision and visibility='private'
+   and document->>'contractVersion'='1' and document->>'screenModelVersion'='1';
+  if not found then return null; end if;
+  doc:=r.document;
+ else
+  select v.document into doc from canon.quest_draft_revisions v
+   where v.draft_id=d.id and v.revision=p_revision;
+  if not found then return null; end if;
+ end if;
+ select c.name,f.name,s.name into city,franchise,series
+ from geo.cities c cross join canon.franchises f cross join canon.series s
+ where c.id=d.city_id and f.id=d.franchise_id and s.id=d.series_id and s.franchise_id=f.id;
+ if not found then return null; end if;
+ title:=btrim(doc->>'title');
+ teaser:=btrim(coalesce(p_teaser,doc->>'synopsis'));
+ duration:=d.input_snapshot#>>'{brief,durationMinutes}';
+ difficulty:=btrim(d.input_snapshot#>>'{brief,difficulty}');
+ -- Public copy must be deliberately reviewed, not simply considered safe because it is short.
+ if title is null or length(title) not between 1 and 120 or teaser is null
+  or length(teaser) not between 1 and 500 or city is null or length(city) not between 1 and 100
+  or franchise is null or length(franchise) not between 1 and 100
+  or series is null or length(series) not between 1 and 100
+  or concat_ws(' ',title,teaser,city,franchise,series) ~ '[[:cntrl:]<>]'
+  or concat_ws(' ',title,teaser,city,franchise,series) ~* '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+ then return null; end if;
+ if duration is not null and duration ~ '^[1-9][0-9]{0,2}$' then duration:=duration||' min'; else duration:=null; end if;
+ if difficulty is null or difficulty not in ('easy','moderate','hard') then difficulty:=null; end if;
+ entry:=jsonb_strip_nulls(jsonb_build_object('slug',p_slug,'status',p_status,'title',title,
+  'city',city,'franchise',franchise,'series',series,'premise',teaser,'duration',duration,'difficulty',difficulty));
+ fingerprint:=encode(sha256(convert_to(jsonb_build_object('entry',entry,'revision',p_revision,
+   'draft',p_draft,'release',p_release,'engineHash',r.engine_content_hash)::text,'UTF8')),'hex');
+ return jsonb_build_object('entry',entry,'fingerprint',fingerprint);
 end $$;
-revoke all on function public.sideworld_catalog_commit_v1(uuid,uuid,text,text,jsonb,bigint) from public,anon,authenticated;
-grant execute on function public.sideworld_catalog_commit_v1(uuid,uuid,text,text,jsonb,bigint) to service_role;
+revoke all on function canon.catalog_projection_v1(uuid,integer,uuid,text,text,text) from public,anon,authenticated,service_role;
 
--- Editor reads only its selected canonical quest's editorial record.
-create function public.sideworld_catalog_editor_get_v1(p_actor uuid,p_draft uuid)
+-- Trusted Studio backend must authenticate the actor independently; role guard
+-- follows the existing service-only Studio RPC contract. Preview is read-only.
+create function public.sideworld_catalog_preview_v1(p_actor uuid,p_draft uuid,p_revision integer,
+ p_release uuid,p_slug text,p_status text,p_teaser text)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
-declare result jsonb;
+declare saved jsonb; candidate jsonb;
 begin
  if p_actor is null or not exists(select 1 from shared.user_roles where user_id=p_actor and role::text in ('OWNER','ADMIN'))
  then return jsonb_build_object('kind','unavailable'); end if;
- if not exists(select 1 from canon.quest_drafts where id=p_draft) then return jsonb_build_object('kind','unavailable'); end if;
- select jsonb_build_object('kind','ok','slug',slug,'generation',generation,'status',visibility,
-   'copy',jsonb_strip_nulls(jsonb_build_object('title',title,'premise',premise,'duration',duration,'distance',distance,'difficulty',difficulty)))
- into result from canon.quest_catalog_entries where draft_id=p_draft;
- return coalesce(result,jsonb_build_object('kind','empty','generation',0));
+ select catalog_metadata into saved from canon.quest_drafts where id=p_draft;
+ if not found then return jsonb_build_object('kind','unavailable'); end if;
+ candidate:=canon.catalog_projection_v1(p_draft,p_revision,p_release,p_slug,p_status,p_teaser);
+ return jsonb_build_object('kind',case when candidate is null then 'no_preview' else 'ok' end,
+  'generation',coalesce((saved->>'generation')::bigint,0),'saved',saved,'candidate',candidate);
 end $$;
-revoke all on function public.sideworld_catalog_editor_get_v1(uuid,uuid) from public,anon,authenticated;
-grant execute on function public.sideworld_catalog_editor_get_v1(uuid,uuid) to service_role;
+revoke all on function public.sideworld_catalog_preview_v1(uuid,uuid,integer,uuid,text,text,text) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_preview_v1(uuid,uuid,integer,uuid,text,text,text) to service_role;
 
--- Service-only public projection: no draft/release IDs, document, approvals,
--- private media or run data. Stable slug cursor, bounded result. No play grants.
+-- Explicit approval of exactly the derived preview. Only metadata changes.
+create function public.sideworld_catalog_commit_v1(p_actor uuid,p_draft uuid,p_revision integer,
+ p_release uuid,p_slug text,p_status text,p_teaser text,p_expected_generation bigint,p_expected_fingerprint text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare saved jsonb; candidate jsonb; next_meta jsonb; generation bigint;
+begin
+ if p_actor is null or not exists(select 1 from shared.user_roles where user_id=p_actor and role::text in ('OWNER','ADMIN'))
+ then return jsonb_build_object('kind','unavailable'); end if;
+ if p_expected_generation is null or p_expected_generation<0 or p_expected_generation>=9223372036854775807
+  or p_status is null or p_status not in ('hidden','coming-soon','private-preview')
+  or (p_teaser is not null and (length(p_teaser)>500 or length(btrim(p_teaser))=0))
+ then return jsonb_build_object('kind','invalid'); end if;
+ select catalog_metadata into saved from canon.quest_drafts where id=p_draft for update;
+ if not found then return jsonb_build_object('kind','unavailable'); end if;
+ generation:=coalesce((saved->>'generation')::bigint,0);
+ if generation<>p_expected_generation then return jsonb_build_object('kind','conflict'); end if;
+ if p_status='hidden' then
+  next_meta:=jsonb_strip_nulls(jsonb_build_object('visibility','hidden','slug',saved->>'slug','generation',generation+1));
+ else
+  if saved ? 'slug' and saved->>'slug' is distinct from p_slug then return jsonb_build_object('kind','conflict'); end if;
+  candidate:=canon.catalog_projection_v1(p_draft,p_revision,p_release,p_slug,p_status,p_teaser);
+  if candidate is null then return jsonb_build_object('kind','invalid'); end if;
+  if p_expected_fingerprint is null or candidate->>'fingerprint' is distinct from p_expected_fingerprint
+  then return jsonb_build_object('kind','conflict'); end if;
+  next_meta:=jsonb_strip_nulls(jsonb_build_object('visibility',p_status,'slug',p_slug,'sourceRevision',p_revision,
+   'previewReleaseId',p_release,'publicTeaser',btrim(p_teaser),'approvedFingerprint',p_expected_fingerprint,
+   'generation',generation+1,'approvedBy',p_actor,'approvedAt',now()));
+ end if;
+ begin
+  update canon.quest_drafts set catalog_metadata=next_meta where id=p_draft;
+ exception when unique_violation then return jsonb_build_object('kind','conflict');
+ end;
+ return jsonb_build_object('kind','committed','generation',generation+1,'status',p_status);
+end $$;
+revoke all on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text) to service_role;
+
+-- Catalog is a read-only projection, not a stored copy. No private IDs/hashes
+-- or raw metadata cross this boundary. Stale content disappears until reviewed.
 create function public.sideworld_catalog_list_v1(p_after_slug text default null,p_limit integer default 100)
 returns jsonb language sql stable security definer set search_path='' as $$
- select coalesce(jsonb_agg(row_data order by slug),'[]'::jsonb) from (
-  select e.slug,jsonb_strip_nulls(jsonb_build_object('slug',e.slug,'title',e.title,'premise',e.premise,
-    'status',e.visibility,'city',c.name,'franchise',f.name,'series',s.name,
-    'duration',e.duration,'distance',e.distance,'difficulty',e.difficulty)) row_data
-  from canon.quest_catalog_entries e join canon.quest_drafts d on d.id=e.draft_id
-  join geo.cities c on c.id=d.city_id
-  join canon.franchises f on f.id=d.franchise_id
-  join canon.series s on s.id=d.series_id
-  where e.visibility in ('coming-soon','private-preview') and e.approved_at is not null
-    and (p_after_slug is null or e.slug>p_after_slug)
-    and (e.visibility='coming-soon' or exists(
-      select 1 from canon.quest_releases r where r.source_draft_id=d.id and r.visibility in ('private','private_qa')
-      and r.document->>'contractVersion'='1' and r.document->>'screenModelVersion'='1'))
-  order by e.slug limit greatest(1,least(coalesce(p_limit,100),100))
+ select coalesce(jsonb_agg(entry order by slug),'[]'::jsonb) from (
+  select d.catalog_metadata->>'slug' slug,p.value->'entry' entry
+  from canon.quest_drafts d
+  cross join lateral (select canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
+   (d.catalog_metadata->>'previewReleaseId')::uuid,d.catalog_metadata->>'slug',d.catalog_metadata->>'visibility',
+   d.catalog_metadata->>'publicTeaser') value) p
+  where d.catalog_metadata->>'visibility' in ('coming-soon','private-preview')
+   and d.catalog_metadata->>'approvedAt' is not null and d.catalog_metadata->>'approvedBy' is not null
+   and p.value->>'fingerprint'=d.catalog_metadata->>'approvedFingerprint'
+   and (p_after_slug is null or d.catalog_metadata->>'slug'>p_after_slug)
+  order by d.catalog_metadata->>'slug' limit greatest(1,least(coalesce(p_limit,100),100))
  ) q
 $$;
 revoke all on function public.sideworld_catalog_list_v1(text,integer) from public,anon,authenticated;
