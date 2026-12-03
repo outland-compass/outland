@@ -118,11 +118,55 @@ begin
  or has_table_privilege('authenticated','canon.quest_drafts','select')
  or has_table_privilege('service_role','canon.quest_drafts','update')
  or has_function_privilege('anon','public.sideworld_catalog_list_v1(text,integer)','execute')
- or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text)','execute')
+ or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid)','execute')
  or has_function_privilege('anon','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
  or has_function_privilege('authenticated','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
  or not has_function_privilege('service_role','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
  then raise exception 'Unsafe grants'; end if;
+ -- Same-draft cover only; private registry approval is insufficient until
+ -- the exact cover is part of the explicitly committed public fingerprint.
+ insert into canon.quest_visual_assets(id,draft_id,revision,brief_id,asset_version,visual_role,source_kind,
+  storage_path,source_sha256,mime_type,width,height,rights_note,approval_status,approved_by,approved_at)
+ values ('cc900000-0000-4000-8000-000000000001',a,ar,'cover',1,'cover','manual_illustration',
+  a::text||'/r1/'||repeat('a',64)||'.webp',repeat('a',64),'image/webp',512,512,
+  'Synthetic cover rights review fixture','approved',actor,now()),
+ ('cc900000-0000-4000-8000-000000000002',b,br,'cover',1,'cover','manual_illustration',
+  b::text||'/r1/'||repeat('b',64)||'.webp',repeat('b',64),'image/webp',512,512,
+  'Synthetic cover rights review fixture','approved',actor,now()),
+ ('cc900000-0000-4000-8000-000000000003',b,br,'cover',2,'cover','manual_illustration',
+  b::text||'/r1/'||repeat('c',64)||'.webp',repeat('c',64),'image/webp',512,512,
+  'Synthetic candidate cover rights fixture','candidate',null,null);
+ if public.sideworld_catalog_cover_v1(sb) is not null
+ then raise exception 'Internal approval exposed public media'; end if;
+ if jsonb_array_length(public.sideworld_catalog_cover_candidates_v1(actor,b))<>1
+ or jsonb_array_length(public.sideworld_catalog_cover_candidates_v1(gen_random_uuid(),b))<>0
+ then raise exception 'Unsafe cover selection'; end if;
+ if public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null,'cc900000-0000-4000-8000-000000000001')->>'kind' is distinct from 'no_preview'
+ or public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null,'cc900000-0000-4000-8000-000000000003')->>'kind' is distinct from 'no_preview'
+ then raise exception 'Cross-draft or candidate cover accepted'; end if;
+ p:=public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null,'cc900000-0000-4000-8000-000000000002');
+ fp:=p#>>'{candidate,fingerprint}';
+ if fp is null or p#>>'{candidate,entry,image}' is distinct from '/api/public/catalog/cover/'||sb
+ then raise exception 'Cover preview invalid'; end if;
+ if public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'coming-soon',null,1,fp,null)->>'kind' is distinct from 'conflict'
+ then raise exception 'Cover swap accepted'; end if;
+ if public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'coming-soon',null,1,fp,'cc900000-0000-4000-8000-000000000002')->>'kind' is distinct from 'committed'
+ then raise exception 'Cover approval failed'; end if;
+ if public.sideworld_catalog_cover_v1(sb)->>'sourceSha256' is distinct from repeat('b',64)
+ then raise exception 'Approved cover descriptor missing'; end if;
+ listed:=public.sideworld_catalog_list_v1(null,100);
+ if not exists(select 1 from jsonb_array_elements(listed) j where j->>'slug'=sb and j->>'image'='/api/public/catalog/cover/'||sb
+ and j-array['slug','title','premise','status','city','franchise','series','duration','difficulty','image']='{}'::jsonb)
+ then raise exception 'Public cover projection invalid'; end if;
+ update canon.quest_visual_assets set approval_status='retired' where id='cc900000-0000-4000-8000-000000000002';
+ if public.sideworld_catalog_cover_v1(sb) is not null or exists(select 1 from jsonb_array_elements(public.sideworld_catalog_list_v1(null,100)) j where j->>'slug'=sb)
+ then raise exception 'Retired cover still exposed'; end if;
+ if has_function_privilege('anon','public.sideworld_catalog_cover_v1(text)','execute')
+ or has_function_privilege('authenticated','public.sideworld_catalog_cover_v1(text)','execute')
+ or has_function_privilege('authenticated','public.sideworld_catalog_cover_candidates_v1(uuid,uuid)','execute')
+ or not has_function_privilege('service_role','public.sideworld_catalog_cover_v1(text)','execute')
+ then raise exception 'Unsafe media grants'; end if;
+ raise notice 'PASS: cover approval, scope, retirement, public allowlist and grants';
  raise notice 'PASS: catalog projection, no duplicates, role/CAS, hidden/stale/cross-quest denial, unchanged releases';
 end $catalog_test$;
 rollback;
