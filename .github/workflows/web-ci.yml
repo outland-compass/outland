@@ -54,3 +54,27 @@ jobs:
         env:
           SUPABASE_URL: https://example.supabase.co
           SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
+
+  verify-franchise-intro:
+    name: Franchise intro SQL rehearsal and approved media integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rehearse SQL against disposable PostgreSQL 17
+        run: |
+          docker run --rm -d --name franchise-intro-qa -e POSTGRES_PASSWORD=synthetic-ci-password -v "$PWD/docs/development/franchise-intro-v1:/review:ro" postgres:17
+          trap 'docker rm -f franchise-intro-qa >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec franchise-intro-qa pg_isready -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec franchise-intro-qa psql -U postgres -v ON_ERROR_STOP=1 -f /review/rehearse.sql
+      # One-time acceptance check for this delivery only; unrelated PRs and main
+      # must never depend on a specific franchise's media being available.
+      - name: Verify approved original V2 Blob (delivery acceptance)
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/canonical-franchise-intro-projection-v1'
+        run: |
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 33554432 --output "$RUNNER_TEMP/franchise-intro.mp4" 'https://545qqent4zss4ar8.public.blob.vercel-storage.com/BEYOND_THE_ATLAS_V2_30s_1080x1920_24fps.mp4'
+          test "$(wc -c < "$RUNNER_TEMP/franchise-intro.mp4")" -eq 19484931
+          echo "d5eedb42b21633aeb053e18cccab0ae7cdc5bc455aace8130e9ba8c4a6fe034e  $RUNNER_TEMP/franchise-intro.mp4" | sha256sum --check
