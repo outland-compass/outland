@@ -22,9 +22,13 @@ insert into canon.quest_drafts(id,universe_id,franchise_id,series_id,city_id,cre
 insert into canon.quest_draft_revisions(draft_id,revision,document,diagnostics,edited_by) values
  ('cc600000-0000-4000-8000-000000000001',1,'{"contractVersion":"1","screenModelVersion":1,"title":"Catalog Quest A","synopsis":"Canonical public synopsis A","answerKey":{"private":"never return"}}','[]','cc100000-0000-4000-8000-000000000001'),
  ('cc600000-0000-4000-8000-000000000002',1,'{"contractVersion":"1","screenModelVersion":1,"title":"Catalog Quest B","synopsis":"Canonical public synopsis B","answerKey":{"private":"never return"}}','[]','cc100000-0000-4000-8000-000000000001');
-insert into canon.quest_releases(id,source_draft_id,source_revision,document,engine_content_hash,created_by)
-select 'cc800000-0000-4000-8000-000000000001',draft_id,revision,document,repeat('a',64),edited_by
+insert into canon.quest_releases(id,source_draft_id,source_revision,document,engine_content_hash,visibility,created_by)
+select 'cc800000-0000-4000-8000-000000000001',draft_id,revision,document,repeat('a',64),'private',edited_by
 from canon.quest_draft_revisions where draft_id='cc600000-0000-4000-8000-000000000001' and revision=1;
+
+insert into canon.quest_releases(id,source_draft_id,source_revision,document,engine_content_hash,visibility,created_by)
+select 'cc800000-0000-4000-8000-000000000002',draft_id,revision,document,repeat('b',64),'private_qa',edited_by
+from canon.quest_draft_revisions where draft_id='cc600000-0000-4000-8000-000000000002' and revision=1;
 
 do $catalog_test$
 declare actor uuid; a uuid; b uuid; ar integer; br integer; release uuid;
@@ -42,10 +46,10 @@ begin
  from canon.quest_releases where source_draft_id in(a,b);
  p:=public.sideworld_catalog_preview_v1(actor,a,ar,release,sa,'private-preview','QA public summary');
  fp:=p#>>'{candidate,fingerprint}';
- if p->>'kind' is distinct from 'ok' or fp is null then raise exception 'Preview failed'; end if;
+ if p->>'kind' is distinct from 'ok' or fp is null then raise exception 'Private preview failed: %',p; end if;
  p:=public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null);
  fpb:=p#>>'{candidate,fingerprint}';
- if p->>'kind' is distinct from 'ok' or fpb is null then raise exception 'Second preview failed'; end if;
+ if p->>'kind' is distinct from 'ok' or fpb is null then raise exception 'Second preview failed: %',p; end if;
  if p#>>'{candidate,entry,title}' is distinct from 'Catalog Quest B'
  or p#>>'{candidate,entry,premise}' is distinct from 'Canonical public synopsis B'
  or p#>>'{candidate,entry,duration}' is distinct from '90 min'
@@ -53,6 +57,8 @@ begin
  then raise exception 'Canonical data not derived'; end if;
  if public.sideworld_catalog_preview_v1(actor,b,br,release,sb,'private-preview',null)->>'kind' is distinct from 'no_preview'
  then raise exception 'Cross-quest private release accepted'; end if;
+ if public.sideworld_catalog_preview_v1(actor,b,br,'cc800000-0000-4000-8000-000000000002',sb,'private-preview',null)->>'kind' is distinct from 'no_preview'
+ then raise exception 'Private QA release accepted'; end if;
  if jsonb_array_length(public.sideworld_catalog_list_v1(null,100))<>0
  then raise exception 'Unapproved previews leaked'; end if;
  result:=public.sideworld_catalog_commit_v1(gen_random_uuid(),a,ar,release,sa,'private-preview','QA public summary',0,fp);
