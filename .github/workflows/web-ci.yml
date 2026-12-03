@@ -66,7 +66,7 @@ jobs:
           docker run --rm -d --name franchise-intro-qa -e POSTGRES_PASSWORD=synthetic-ci-password -v "$PWD/docs/development/franchise-intro-v1:/review:ro" postgres:17
           trap 'docker rm -f franchise-intro-qa >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 30); do
-            if docker exec franchise-intro-qa pg_isready -U postgres; then break; fi
+            if docker exec franchise-intro-qa pg_isready -h 127.0.0.1 -U postgres; then break; fi
             sleep 1
           done
           docker exec franchise-intro-qa psql -U postgres -v ON_ERROR_STOP=1 -f /review/rehearse.sql
