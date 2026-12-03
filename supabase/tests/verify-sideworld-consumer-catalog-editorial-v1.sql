@@ -118,7 +118,7 @@ begin
  or has_table_privilege('authenticated','canon.quest_drafts','select')
  or has_table_privilege('service_role','canon.quest_drafts','update')
  or has_function_privilege('anon','public.sideworld_catalog_list_v1(text,integer)','execute')
- or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid)','execute')
+ or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid,jsonb)','execute')
  or has_function_privilege('anon','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
  or has_function_privilege('authenticated','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
  or not has_function_privilege('service_role','public.sideworld_catalog_resolve_v1(uuid,text)','execute')
@@ -167,6 +167,29 @@ begin
  or not has_function_privilege('service_role','public.sideworld_catalog_cover_v1(text)','execute')
  then raise exception 'Unsafe media grants'; end if;
  raise notice 'PASS: cover approval, scope, retirement, public allowlist and grants';
+ -- Separately review public promotional media; no implicit intro publication.
+ p:=public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null,null,
+  jsonb_build_object('videoUrl','https://fixture.public.blob.vercel-storage.com/promo-immutable.mp4','sha256',repeat('d',64)));
+ fp:=p#>>'{candidate,fingerprint}';
+ if fp is null or p#>>'{candidate,entry,trailer}' is distinct from 'https://fixture.public.blob.vercel-storage.com/promo-immutable.mp4'
+ then raise exception 'Public trailer preview missing'; end if;
+ if public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null,null,
+  jsonb_build_object('videoUrl','https://example.invalid/private.mp4','sha256',repeat('d',64)))->>'kind' is distinct from 'no_preview'
+ then raise exception 'Untrusted trailer accepted'; end if;
+ if public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'coming-soon',null,2,fp,null,
+  jsonb_build_object('videoUrl','https://fixture.public.blob.vercel-storage.com/promo-immutable.mp4','sha256',repeat('e',64)))->>'kind' is distinct from 'conflict'
+ then raise exception 'Unreviewed trailer hash accepted'; end if;
+ if public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'coming-soon',null,2,fp,null,
+  jsonb_build_object('videoUrl','https://fixture.public.blob.vercel-storage.com/promo-immutable.mp4','sha256',repeat('d',64)))->>'kind' is distinct from 'committed'
+ then raise exception 'Trailer commit failed'; end if;
+ listed:=public.sideworld_catalog_list_v1(null,100);
+ if not exists(select 1 from jsonb_array_elements(listed) j where j->>'slug'=sb and j->>'trailer'='https://fixture.public.blob.vercel-storage.com/promo-immutable.mp4'
+ and j-array['slug','title','premise','status','city','franchise','series','duration','difficulty','trailer']='{}'::jsonb)
+ then raise exception 'Public trailer projection invalid'; end if;
+ if public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'hidden',null,3,null)->>'kind' is distinct from 'committed'
+ or exists(select 1 from jsonb_array_elements(public.sideworld_catalog_list_v1(null,100)) j where j->>'slug'=sb)
+ then raise exception 'Hidden trailer listing exposed'; end if;
+ raise notice 'PASS: explicit trailer approval, URL allowlist, hash CAS, hidden listing';
  raise notice 'PASS: catalog projection, no duplicates, role/CAS, hidden/stale/cross-quest denial, unchanged releases';
 end $catalog_test$;
 rollback;

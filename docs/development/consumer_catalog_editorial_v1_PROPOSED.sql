@@ -8,7 +8,7 @@ create unique index quest_drafts_catalog_slug_v1 on canon.quest_drafts ((catalog
 -- Private helper: derive only the reviewed fields, never return the document.
 -- Pin source revision; preview pins an exact existing private release too.
 create function canon.catalog_projection_v1(p_draft uuid,p_revision integer,p_release uuid,
- p_slug text,p_status text,p_teaser text,p_cover uuid default null)
+ p_slug text,p_status text,p_teaser text,p_cover uuid default null,p_trailer jsonb default null)
 returns jsonb language plpgsql stable set search_path='' as $$
 declare d canon.quest_drafts; r canon.quest_releases; doc jsonb;
  city text; franchise text; series text; title text; teaser text; duration text; difficulty text;
@@ -60,16 +60,31 @@ begin
   if not found then return null; end if;
   entry:=entry||jsonb_build_object('image','/api/public/catalog/cover/'||p_slug);
  end if;
+ -- Public promotional video is optional, independently selected and reviewed.
+ -- Store only the immutable public object reference and verified digest; never
+ -- derive this from gameplay intro metadata without an explicit selection.
+ if p_trailer is not null then
+  if jsonb_typeof(p_trailer) is distinct from 'object' then return null; end if;
+  if not (p_trailer ?& array['videoUrl','sha256'])
+   or (p_trailer-array['videoUrl','sha256'])<>'{}'::jsonb
+   or jsonb_typeof(p_trailer->'videoUrl') is distinct from 'string'
+   or jsonb_typeof(p_trailer->'sha256') is distinct from 'string'
+   or length(p_trailer->>'videoUrl')>2048
+   or coalesce(p_trailer->>'videoUrl','') !~ '^https://[a-z0-9]+[.]public[.]blob[.]vercel-storage[.]com/[A-Za-z0-9_./%~-]+[.](mp4|webm)$'
+   or coalesce(p_trailer->>'sha256','') !~ '^[a-f0-9]{64}$'
+  then return null; end if;
+  entry:=entry||jsonb_build_object('trailer',p_trailer->>'videoUrl');
+ end if;
  fingerprint:=encode(sha256(convert_to(jsonb_build_object('entry',entry,'revision',p_revision,
-   'draft',p_draft,'release',p_release,'engineHash',r.engine_content_hash,'cover',case when p_cover is not null then jsonb_build_object('id',cover.id,'revision',cover.revision,'hash',cover.source_sha256,'bucket',cover.storage_bucket,'path',cover.storage_path,'mime',cover.mime_type,'rights',cover.rights_note,'approvedBy',cover.approved_by,'approvedAt',cover.approved_at) else null end)::text,'UTF8')),'hex');
+   'draft',p_draft,'release',p_release,'engineHash',r.engine_content_hash,'trailer',p_trailer,'cover',case when p_cover is not null then jsonb_build_object('id',cover.id,'revision',cover.revision,'hash',cover.source_sha256,'bucket',cover.storage_bucket,'path',cover.storage_path,'mime',cover.mime_type,'rights',cover.rights_note,'approvedBy',cover.approved_by,'approvedAt',cover.approved_at) else null end)::text,'UTF8')),'hex');
  return jsonb_build_object('entry',entry,'fingerprint',fingerprint);
 end $$;
-revoke all on function canon.catalog_projection_v1(uuid,integer,uuid,text,text,text,uuid) from public,anon,authenticated,service_role;
+revoke all on function canon.catalog_projection_v1(uuid,integer,uuid,text,text,text,uuid,jsonb) from public,anon,authenticated,service_role;
 
 -- Trusted Studio backend must authenticate the actor independently; role guard
 -- follows the existing service-only Studio RPC contract. Preview is read-only.
 create function public.sideworld_catalog_preview_v1(p_actor uuid,p_draft uuid,p_revision integer,
- p_release uuid,p_slug text,p_status text,p_teaser text,p_cover uuid default null)
+ p_release uuid,p_slug text,p_status text,p_teaser text,p_cover uuid default null,p_trailer jsonb default null)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare saved jsonb; candidate jsonb;
 begin
@@ -77,16 +92,16 @@ begin
  then return jsonb_build_object('kind','unavailable'); end if;
  select catalog_metadata into saved from canon.quest_drafts where id=p_draft;
  if not found then return jsonb_build_object('kind','unavailable'); end if;
- candidate:=canon.catalog_projection_v1(p_draft,p_revision,p_release,p_slug,p_status,p_teaser,p_cover);
+ candidate:=canon.catalog_projection_v1(p_draft,p_revision,p_release,p_slug,p_status,p_teaser,p_cover,p_trailer);
  return jsonb_build_object('kind',case when candidate is null then 'no_preview' else 'ok' end,
   'generation',coalesce((saved->>'generation')::bigint,0),'saved',saved,'candidate',candidate);
 end $$;
-revoke all on function public.sideworld_catalog_preview_v1(uuid,uuid,integer,uuid,text,text,text,uuid) from public,anon,authenticated;
-grant execute on function public.sideworld_catalog_preview_v1(uuid,uuid,integer,uuid,text,text,text,uuid) to service_role;
+revoke all on function public.sideworld_catalog_preview_v1(uuid,uuid,integer,uuid,text,text,text,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_preview_v1(uuid,uuid,integer,uuid,text,text,text,uuid,jsonb) to service_role;
 
 -- Explicit approval of exactly the derived preview. Only metadata changes.
 create function public.sideworld_catalog_commit_v1(p_actor uuid,p_draft uuid,p_revision integer,
- p_release uuid,p_slug text,p_status text,p_teaser text,p_expected_generation bigint,p_expected_fingerprint text,p_cover uuid default null)
+ p_release uuid,p_slug text,p_status text,p_teaser text,p_expected_generation bigint,p_expected_fingerprint text,p_cover uuid default null,p_trailer jsonb default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare saved jsonb; candidate jsonb; next_meta jsonb; generation bigint;
 begin
@@ -104,12 +119,12 @@ begin
   next_meta:=jsonb_strip_nulls(jsonb_build_object('visibility','hidden','slug',saved->>'slug','generation',generation+1));
  else
   if saved ? 'slug' and saved->>'slug' is distinct from p_slug then return jsonb_build_object('kind','conflict'); end if;
-  candidate:=canon.catalog_projection_v1(p_draft,p_revision,p_release,p_slug,p_status,p_teaser,p_cover);
+  candidate:=canon.catalog_projection_v1(p_draft,p_revision,p_release,p_slug,p_status,p_teaser,p_cover,p_trailer);
   if candidate is null then return jsonb_build_object('kind','invalid'); end if;
   if p_expected_fingerprint is null or candidate->>'fingerprint' is distinct from p_expected_fingerprint
   then return jsonb_build_object('kind','conflict'); end if;
   next_meta:=jsonb_strip_nulls(jsonb_build_object('visibility',p_status,'slug',p_slug,'sourceRevision',p_revision,
-   'previewReleaseId',p_release,'coverAssetId',p_cover,'publicTeaser',btrim(p_teaser),'approvedFingerprint',p_expected_fingerprint,
+   'previewReleaseId',p_release,'coverAssetId',p_cover,'publicTrailer',p_trailer,'publicTeaser',btrim(p_teaser),'approvedFingerprint',p_expected_fingerprint,
    'generation',generation+1,'approvedBy',p_actor,'approvedAt',now()));
  end if;
  begin
@@ -118,8 +133,8 @@ begin
  end;
  return jsonb_build_object('kind','committed','generation',generation+1,'status',p_status);
 end $$;
-revoke all on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid) from public,anon,authenticated;
-grant execute on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid) to service_role;
+revoke all on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text,uuid,jsonb) to service_role;
 
 -- Catalog is a read-only projection, not a stored copy. No private IDs/hashes
 -- or raw metadata cross this boundary. Stale content disappears until reviewed.
@@ -130,7 +145,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
   from canon.quest_drafts d
   cross join lateral (select canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
    (d.catalog_metadata->>'previewReleaseId')::uuid,d.catalog_metadata->>'slug',d.catalog_metadata->>'visibility',
-   d.catalog_metadata->>'publicTeaser',(d.catalog_metadata->>'coverAssetId')::uuid) value) p
+   d.catalog_metadata->>'publicTeaser',(d.catalog_metadata->>'coverAssetId')::uuid,d.catalog_metadata->'publicTrailer') value) p
   where d.catalog_metadata->>'visibility' in ('coming-soon','private-preview')
    and d.catalog_metadata->>'approvedAt' is not null and d.catalog_metadata->>'approvedBy' is not null
    and p.value->>'fingerprint'=d.catalog_metadata->>'approvedFingerprint'
@@ -156,7 +171,7 @@ returns uuid language sql stable security definer set search_path='' as $catalog
    and d.catalog_metadata->>'approvedAt' is not null
    and d.catalog_metadata->>'approvedBy' is not null
    and canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
-     r.id,p_slug,'private-preview',d.catalog_metadata->>'publicTeaser',(d.catalog_metadata->>'coverAssetId')::uuid)->>'fingerprint'
+     r.id,p_slug,'private-preview',d.catalog_metadata->>'publicTeaser',(d.catalog_metadata->>'coverAssetId')::uuid,d.catalog_metadata->'publicTrailer')->>'fingerprint'
        =d.catalog_metadata->>'approvedFingerprint'
    and player.can_use_release_v1(p_actor,r.id)
 $catalog_resolve$;
@@ -190,7 +205,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
   and d.catalog_metadata->>'approvedAt' is not null and d.catalog_metadata->>'approvedBy' is not null
   and canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
     (d.catalog_metadata->>'previewReleaseId')::uuid,p_slug,d.catalog_metadata->>'visibility',
-    d.catalog_metadata->>'publicTeaser',a.id)->>'fingerprint'=d.catalog_metadata->>'approvedFingerprint'
+    d.catalog_metadata->>'publicTeaser',a.id,d.catalog_metadata->'publicTrailer')->>'fingerprint'=d.catalog_metadata->>'approvedFingerprint'
 $$;
 revoke all on function public.sideworld_catalog_cover_v1(text) from public,anon,authenticated;
 grant execute on function public.sideworld_catalog_cover_v1(text) to service_role;
