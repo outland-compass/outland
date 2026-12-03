@@ -7,6 +7,7 @@ on:
       - 'supabase/**'
       - 'scripts/legacy-cleanup/**'
       - '.github/workflows/database-ci.yml'
+      - 'docs/development/consumer_catalog_editorial_v1_PROPOSED.sql'
       - 'scripts/generate-db-types.mjs'
       - 'scripts/sideworld/player-runtime-*.mjs'
   workflow_dispatch:
@@ -79,6 +80,20 @@ jobs:
           test -n "$db_container"
           docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres \
             < supabase/tests/verify-sideworld-private-release-editor-v1.sql
+      - name: Verify canonical consumer catalog proposal on disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container=$(docker ps --filter 'name=supabase_db_' --format '{{.ID}}' | head -n 1)
+          test -n "$db_container"
+          # Proposal is deliberately outside migrations. Apply only to this local
+          # disposable stack; test data is synthetic and rolls back.
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/consumer_catalog_editorial_v1_PROPOSED.sql
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/verify-sideworld-consumer-catalog-editorial-v1.sql
+          # Rehearse exact rollback only after the synthetic fixture has rolled back.
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/consumer_catalog_editorial_v1_ROLLBACK.sql
+          test "$(docker exec "$db_container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='canon' AND table_name='quest_drafts' AND column_name='catalog_metadata'")" = 0
+          test "$(docker exec "$db_container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'sideworld_catalog_%'")" = 0
       - name: Verify Player V2 atomic completion in rollback-only fixture
         shell: bash
         run: |
