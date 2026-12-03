@@ -70,7 +70,10 @@ jobs:
             sleep 1
           done
           docker exec franchise-intro-qa psql -U postgres -v ON_ERROR_STOP=1 -f /review/rehearse.sql
-      - name: Verify approved original V2 Blob
+      # One-time acceptance check for this delivery only; unrelated PRs and main
+      # must never depend on a specific franchise's media being available.
+      - name: Verify approved original V2 Blob (delivery acceptance)
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/canonical-franchise-intro-projection-v1'
         run: |
           curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 33554432 --output "$RUNNER_TEMP/franchise-intro.mp4" 'https://545qqent4zss4ar8.public.blob.vercel-storage.com/BEYOND_THE_ATLAS_V2_30s_1080x1920_24fps.mp4'
           test "$(wc -c < "$RUNNER_TEMP/franchise-intro.mp4")" -eq 19484931
