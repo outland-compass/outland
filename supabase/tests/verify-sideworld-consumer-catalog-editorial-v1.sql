@@ -26,7 +26,7 @@ insert into canon.quest_releases(id,source_draft_id,source_revision,document,eng
 select 'cc800000-0000-4000-8000-000000000001',draft_id,revision,document,repeat('a',64),edited_by
 from canon.quest_draft_revisions where draft_id='cc600000-0000-4000-8000-000000000001' and revision=1;
 
-do $
+do $catalog_test$
 declare actor uuid; a uuid; b uuid; ar integer; br integer; release uuid;
  sa text; sb text; fp text; fpb text; p jsonb; result jsonb; listed jsonb;
  old_hash text; new_hash text; city_id_a uuid;
@@ -94,5 +94,5 @@ begin
  or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text)','execute')
  then raise exception 'Unsafe grants'; end if;
  raise notice 'PASS: catalog projection, no duplicates, role/CAS, hidden/stale/cross-quest denial, unchanged releases';
-end $;
+end $catalog_test$;
 rollback;
