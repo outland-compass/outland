@@ -186,8 +186,12 @@ begin
  if not exists(select 1 from jsonb_array_elements(listed) j where j->>'slug'=sb and j->>'trailer'='https://fixture.public.blob.vercel-storage.com/promo-immutable.mp4'
  and j-array['slug','title','premise','status','city','franchise','series','duration','difficulty','trailer']='{}'::jsonb)
  then raise exception 'Public trailer projection invalid'; end if;
- if public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'hidden',null,3,null)->>'kind' is distinct from 'committed'
- or exists(select 1 from jsonb_array_elements(public.sideworld_catalog_list_v1(null,100)) j where j->>'slug'=sb)
+ -- A volatile write and stable read must be separate SQL statements:
+ -- otherwise the stable read can see the snapshot before the write.
+ result:=public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'hidden',null,3,null);
+ if result->>'kind' is distinct from 'committed' then raise exception 'Trailer hide failed: %',result; end if;
+ listed:=public.sideworld_catalog_list_v1(null,100);
+ if exists(select 1 from jsonb_array_elements(listed) j where j->>'slug'=sb)
  then raise exception 'Hidden trailer listing exposed'; end if;
  raise notice 'PASS: explicit trailer approval, URL allowlist, hash CAS, hidden listing';
  raise notice 'PASS: catalog projection, no duplicates, role/CAS, hidden/stale/cross-quest denial, unchanged releases';
