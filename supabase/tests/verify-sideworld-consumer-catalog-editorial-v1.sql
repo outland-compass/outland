@@ -1,19 +1,41 @@
--- REVIEWED STAGING ONLY. Transaction rollback, no production execution.
--- Requires two canonical drafts from different cities, clean metadata and one compatible private release.
+-- Disposable local integration test only. All fixture writes roll back.
 begin;
-do $$
+-- Synthetic canonical fixtures only. No dependence on real city or release data.
+insert into auth.users(id,instance_id,aud,role,email,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+values ('cc100000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000',
+ 'authenticated','authenticated','catalog-fixture@example.invalid','{}'::jsonb,'{}'::jsonb,now(),now());
+insert into shared.user_roles(user_id,role,created_by) values
+ ('cc100000-0000-4000-8000-000000000001','OWNER','cc100000-0000-4000-8000-000000000001');
+insert into universe.universes(id,slug,name,status,visibility) values
+ ('cc200000-0000-4000-8000-000000000001','sw-catalog-fixture','Catalog Fixture','draft','private');
+insert into canon.franchises(id,universe_id,slug,name) values
+ ('cc300000-0000-4000-8000-000000000001','cc200000-0000-4000-8000-000000000001','sw-catalog-fixture','Catalog Franchise');
+insert into canon.series(id,franchise_id,slug,name) values
+ ('cc400000-0000-4000-8000-000000000001','cc300000-0000-4000-8000-000000000001','sw-catalog-fixture','Catalog Series');
+insert into geo.countries(code,name) values ('ZZ','Synthetic Country') on conflict(code) do nothing;
+insert into geo.cities(id,country_code,slug,name,timezone,default_locale) values
+ ('cc500000-0000-4000-8000-000000000001','ZZ','sw-catalog-fixture-a','Catalog City A','UTC','en'),
+ ('cc500000-0000-4000-8000-000000000002','ZZ','sw-catalog-fixture-b','Catalog City B','UTC','en');
+insert into canon.quest_drafts(id,universe_id,franchise_id,series_id,city_id,created_by,request_key,input_snapshot,status,revision) values
+ ('cc600000-0000-4000-8000-000000000001','cc200000-0000-4000-8000-000000000001','cc300000-0000-4000-8000-000000000001','cc400000-0000-4000-8000-000000000001','cc500000-0000-4000-8000-000000000001','cc100000-0000-4000-8000-000000000001','cc700000-0000-4000-8000-000000000001','{"brief":{"durationMinutes":60,"difficulty":"moderate"}}','draft',1),
+ ('cc600000-0000-4000-8000-000000000002','cc200000-0000-4000-8000-000000000001','cc300000-0000-4000-8000-000000000001','cc400000-0000-4000-8000-000000000001','cc500000-0000-4000-8000-000000000002','cc100000-0000-4000-8000-000000000001','cc700000-0000-4000-8000-000000000002','{"brief":{"durationMinutes":90,"difficulty":"easy"}}','draft',1);
+insert into canon.quest_draft_revisions(draft_id,revision,document,diagnostics,edited_by) values
+ ('cc600000-0000-4000-8000-000000000001',1,'{"contractVersion":"1","screenModelVersion":1,"title":"Catalog Quest A","synopsis":"Canonical public synopsis A","answerKey":{"private":"never return"}}','[]','cc100000-0000-4000-8000-000000000001'),
+ ('cc600000-0000-4000-8000-000000000002',1,'{"contractVersion":"1","screenModelVersion":1,"title":"Catalog Quest B","synopsis":"Canonical public synopsis B","answerKey":{"private":"never return"}}','[]','cc100000-0000-4000-8000-000000000001');
+insert into canon.quest_releases(id,source_draft_id,source_revision,document,engine_content_hash,created_by)
+select 'cc800000-0000-4000-8000-000000000001',draft_id,revision,document,repeat('a',64),edited_by
+from canon.quest_draft_revisions where draft_id='cc600000-0000-4000-8000-000000000001' and revision=1;
+
+do $
 declare actor uuid; a uuid; b uuid; ar integer; br integer; release uuid;
  sa text; sb text; fp text; fpb text; p jsonb; result jsonb; listed jsonb;
  old_hash text; new_hash text; city_id_a uuid;
 begin
- select user_id into actor from shared.user_roles where role::text in ('OWNER','ADMIN') limit 1;
- select d.id,r.id,r.source_revision,d.city_id into a,release,ar,city_id_a
- from canon.quest_drafts d join canon.quest_releases r on r.source_draft_id=d.id
- where d.catalog_metadata='{}'::jsonb and r.visibility='private'
- and r.document->>'screenModelVersion'='1' and r.document->>'contractVersion'='1' limit 1;
- select d.id,d.revision into b,br from canon.quest_drafts d where d.city_id<>city_id_a and d.status='draft'
- and d.catalog_metadata='{}'::jsonb limit 1;
- if actor is null or a is null or b is null then raise exception 'Missing staging fixtures'; end if;
+ actor:='cc100000-0000-4000-8000-000000000001';
+ a:='cc600000-0000-4000-8000-000000000001';
+ b:='cc600000-0000-4000-8000-000000000002';
+ release:='cc800000-0000-4000-8000-000000000001';
+ ar:=1; br:=1; city_id_a:='cc500000-0000-4000-8000-000000000001';
  sa:='qa-a-'||replace(gen_random_uuid()::text,'-','');
  sb:='qa-b-'||replace(gen_random_uuid()::text,'-','');
  select md5(coalesce(string_agg(id::text||engine_content_hash||visibility||document::text,'|' order by id),'')) into old_hash
@@ -21,16 +43,25 @@ begin
  p:=public.sideworld_catalog_preview_v1(actor,a,ar,release,sa,'private-preview','QA public summary');
  fp:=p#>>'{candidate,fingerprint}';
  if p->>'kind' is distinct from 'ok' or fp is null then raise exception 'Preview failed'; end if;
- p:=public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon','QA public summary');
+ p:=public.sideworld_catalog_preview_v1(actor,b,br,null,sb,'coming-soon',null);
  fpb:=p#>>'{candidate,fingerprint}';
  if p->>'kind' is distinct from 'ok' or fpb is null then raise exception 'Second preview failed'; end if;
+ if p#>>'{candidate,entry,title}' is distinct from 'Catalog Quest B'
+ or p#>>'{candidate,entry,premise}' is distinct from 'Canonical public synopsis B'
+ or p#>>'{candidate,entry,duration}' is distinct from '90 min'
+ or p#>>'{candidate,entry,difficulty}' is distinct from 'easy'
+ then raise exception 'Canonical data not derived'; end if;
+ if public.sideworld_catalog_preview_v1(actor,b,br,release,sb,'private-preview',null)->>'kind' is distinct from 'no_preview'
+ then raise exception 'Cross-quest private release accepted'; end if;
+ if jsonb_array_length(public.sideworld_catalog_list_v1(null,100))<>0
+ then raise exception 'Unapproved previews leaked'; end if;
  result:=public.sideworld_catalog_commit_v1(gen_random_uuid(),a,ar,release,sa,'private-preview','QA public summary',0,fp);
  if result->>'kind' is distinct from 'unavailable' then raise exception 'Unauthorized commit accepted'; end if;
  result:=public.sideworld_catalog_commit_v1(actor,a,ar,release,sa,'private-preview','Different copy',0,fp);
  if result->>'kind' is distinct from 'conflict' then raise exception 'Unreviewed change accepted'; end if;
  result:=public.sideworld_catalog_commit_v1(actor,a,ar,release,sa,'private-preview','QA public summary',0,fp);
  if result->>'kind' is distinct from 'committed' then raise exception 'Commit failed'; end if;
- result:=public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'coming-soon','QA public summary',0,fpb);
+ result:=public.sideworld_catalog_commit_v1(actor,b,br,null,sb,'coming-soon',null,0,fpb);
  if result->>'kind' is distinct from 'committed' then raise exception 'Second city failed'; end if;
  result:=public.sideworld_catalog_commit_v1(actor,a,ar,release,sa,'hidden',null,0,null);
  if result->>'kind' is distinct from 'conflict' then raise exception 'Stale hide accepted'; end if;
@@ -40,6 +71,11 @@ begin
  if exists(select 1 from jsonb_array_elements(listed) j where j->>'slug' in(sa,sb)
   and j-array['slug','title','premise','status','city','franchise','series','duration','difficulty']<>'{}'::jsonb)
  then raise exception 'Unexpected public fields'; end if;
+ if exists(select 1 from canon.quest_drafts where id in(a,b) and
+  catalog_metadata ?| array['title','city','franchise','series','duration','difficulty','synopsis','premise'])
+ then raise exception 'Duplicated canonical data stored'; end if;
+ if exists(select 1 from canon.quest_drafts where id=b and catalog_metadata ? 'publicTeaser')
+ then raise exception 'Unnecessary teaser copy stored'; end if;
  -- Simulate changed canonical city name in rollback-only fixture: no stale approval.
  update geo.cities set name='QA changed city' where id=city_id_a;
  if exists(select 1 from jsonb_array_elements(public.sideworld_catalog_list_v1(null,100)) j where j->>'slug'=sa)
@@ -57,5 +93,6 @@ begin
  or has_function_privilege('anon','public.sideworld_catalog_list_v1(text,integer)','execute')
  or has_function_privilege('authenticated','public.sideworld_catalog_commit_v1(uuid,uuid,integer,uuid,text,text,text,bigint,text)','execute')
  then raise exception 'Unsafe grants'; end if;
-end $$;
+ raise notice 'PASS: catalog projection, no duplicates, role/CAS, hidden/stale/cross-quest denial, unchanged releases';
+end $;
 rollback;
