@@ -144,22 +144,6 @@ grant execute on function public.sideworld_catalog_commit_v1(uuid,uuid,integer,u
 
 -- Catalog is a read-only projection, not a stored copy. No private IDs/hashes
 -- or raw metadata cross this boundary. Stale content disappears until reviewed.
-create function public.sideworld_catalog_list_v1(p_after_slug text default null,p_limit integer default 100)
-returns jsonb language sql stable security definer set search_path='' as $$
- select coalesce(jsonb_agg(entry order by slug),'[]'::jsonb) from (
-  select d.catalog_metadata->>'slug' slug,p.value->'entry' entry
-  from canon.quest_drafts d
-  cross join lateral (select canon.catalog_projection_v1(d.id,(d.catalog_metadata->>'sourceRevision')::integer,
-   (d.catalog_metadata->>'previewReleaseId')::uuid,d.catalog_metadata->>'slug',d.catalog_metadata->>'visibility',
-   d.catalog_metadata->>'publicTeaser',(d.catalog_metadata->>'coverAssetId')::uuid,d.catalog_metadata->'publicTrailer') value) p
-  where d.catalog_metadata->>'visibility' in ('coming-soon','private-preview')
-   and d.catalog_metadata->>'approvedAt' is not null and d.catalog_metadata->>'approvedBy' is not null
-   and p.value->>'fingerprint'=d.catalog_metadata->>'approvedFingerprint'
-   and (p_after_slug is null or d.catalog_metadata->>'slug'>p_after_slug)
-  order by d.catalog_metadata->>'slug' limit greatest(1,least(coalesce(p_limit,100),100))
- ) q
-$$;
-
 create or replace function public.sideworld_catalog_list_v1(p_after_slug text default null,p_limit integer default 100)
 returns jsonb language sql stable security definer set search_path='' as $$
  select coalesce(jsonb_agg(entry order by slug),'[]'::jsonb) from (
