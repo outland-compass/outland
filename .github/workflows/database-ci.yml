@@ -113,6 +113,9 @@ jobs:
       - name: Verify concurrent Player writes across separate PostgreSQL sessions
         shell: bash
         run: bash supabase/tests/verify-sideworld-player-runtime-concurrency.sh
+      - name: Verify single authoring authority on disposable database
+        shell: bash
+        run: bash supabase/tests/verify-sideworld-quest-authority-concurrency.sh
       - name: Stop disposable stack
         if: always()
         run: supabase stop --no-backup
