@@ -26,6 +26,10 @@ denied() {
 fingerprint() {
  sql -c "select oid::regprocedure::text||':'||md5(pg_get_functiondef(oid))||':'||coalesce(proacl::text,'') from pg_proc where oid in ('public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)'::regprocedure,'canon.sideworld_guard_release_v1()'::regprocedure) order by oid::regprocedure::text"
 }
+# Full migration replay already installed the approved guard. Preserve and
+# verify that exact state; seed historical fixtures with the old definitions.
+installed=$(fingerprint)
+sql < "$folder/rollback.review.sql"
 before=$(fingerprint)
 # Seed two canonical releases using the old baseline, as already exists in production.
 sql < "$folder/fixture.review.sql"
@@ -105,4 +109,6 @@ eq "$(sql -c "select count(*) from canon.quest_releases where source_draft_id=$(
 eq "$(sql -c "select (not has_function_privilege('anon','public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)','EXECUTE') and not has_function_privilege('authenticated','public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)','EXECUTE') and has_function_privilege('service_role','public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)','EXECUTE'))::text")" true
 sql < "$folder/rollback.review.sql"
 eq "$(fingerprint)" "$before"
+sql < "$folder/forward.review.sql"
+eq "$(fingerprint)" "$installed"
 echo 'PASS: legacy compatibility, canonical transition, historical release lockdown, both release races, release CAS/retry, ACL and exact rollback'
