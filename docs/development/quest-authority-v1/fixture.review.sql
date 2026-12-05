@@ -32,7 +32,7 @@ select format('da600000-0000-4000-8000-%s',lpad(n::text,12,'0'))::uuid,
  'da400000-0000-4000-8000-000000000001','da500000-0000-4000-8000-000000000001',
  'da100000-0000-4000-8000-000000000001',
  format('da700000-0000-4000-8000-%s',lpad(n::text,12,'0'))::uuid,'{}'::jsonb,'draft',1
-from generate_series(1,4) n;
+from generate_series(1,5) n;
 
 insert into canon.quest_draft_revisions(draft_id,revision,document,diagnostics,edited_by)
 select d.id,1,jsonb_build_object('contractVersion',1,'scope',jsonb_build_object(

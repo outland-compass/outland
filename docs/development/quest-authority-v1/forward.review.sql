@@ -72,6 +72,18 @@ BEGIN
       IF edited_document IS DISTINCT FROM edited_hash THEN
         RAISE EXCEPTION 'Quest release content and source are immutable';
       END IF;
+
+      -- A previous release remains playable but cannot be a second writer.
+      -- Serialize the authority check with the existing source-draft lock.
+      PERFORM 1 FROM canon.quest_drafts d
+        WHERE d.id=NEW.source_draft_id FOR UPDATE;
+      IF EXISTS(SELECT 1 FROM canon.quest_releases r
+          WHERE r.source_draft_id=NEW.source_draft_id
+            AND r.document->>'screenModelVersion'='1' AND r.id<>OLD.id
+            AND (OLD.document->>'screenModelVersion' IS DISTINCT FROM '1'
+                 OR r.source_revision>OLD.source_revision)) THEN
+        RAISE EXCEPTION 'Historical release is read-only; edit the authoritative release';
+      END IF;
     END IF;
 
     -- Converting a legacy private release to canonical content transfers

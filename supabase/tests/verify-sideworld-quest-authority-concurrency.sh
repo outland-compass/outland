@@ -27,8 +27,19 @@ fingerprint() {
  sql -c "select oid::regprocedure::text||':'||md5(pg_get_functiondef(oid))||':'||coalesce(proacl::text,'') from pg_proc where oid in ('public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)'::regprocedure,'canon.sideworld_guard_release_v1()'::regprocedure) order by oid::regprocedure::text"
 }
 before=$(fingerprint)
-sql < "$folder/forward.review.sql"
+# Seed two canonical releases using the old baseline, as already exists in production.
 sql < "$folder/fixture.review.sql"
+eq "$(sql -c "select $(private_create 5 1)->>'kind'")" created
+eq "$(sql -c "select $(save 5 1)")" 2
+eq "$(sql -c "select $(private_create 5 2)->>'kind'")" created
+old=$(release_id 5 1)
+latest=$(release_id 5 2)
+sql < "$folder/forward.review.sql"
+denied "select $(edit "$old" a "$(document 5 1) || '{\"historicalEdit\":true}'::jsonb" b)" "Historical release is read-only"
+eq "$(sql -c "select $(edit "$latest" a "$(document 5 2) || '{\"currentEdit\":true}'::jsonb" b)")" saved
+eq "$(sql -c "select engine_content_hash from canon.quest_releases where id='$old'")" "$(printf 'a%.0s' {1..64})"
+denied "select $(save 5 2)" "historical draft is read-only"
+
 # Ordinary legacy draft/release paths remain supported; stale legacy conversion is denied.
 eq "$(sql -c "select $(private_create 1 1)->>'kind'")" created
 eq "$(sql -c "select $(save 1 1)")" 2
@@ -94,4 +105,4 @@ eq "$(sql -c "select count(*) from canon.quest_releases where source_draft_id=$(
 eq "$(sql -c "select (not has_function_privilege('anon','public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)','EXECUTE') and not has_function_privilege('authenticated','public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)','EXECUTE') and has_function_privilege('service_role','public.sideworld_quest_draft_save(uuid,uuid,integer,jsonb,jsonb,text,jsonb)','EXECUTE'))::text")" true
 sql < "$folder/rollback.review.sql"
 eq "$(fingerprint)" "$before"
-echo 'PASS: legacy compatibility, canonical transition, both release races, release CAS/retry, ACL and exact rollback'
+echo 'PASS: legacy compatibility, canonical transition, historical release lockdown, both release races, release CAS/retry, ACL and exact rollback'
