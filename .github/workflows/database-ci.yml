@@ -120,6 +120,15 @@ jobs:
       - name: Verify single authoring authority on disposable database
         shell: bash
         run: bash supabase/tests/verify-sideworld-quest-authority-concurrency.sh
+      - name: Verify NS-06 approval invalidation (rollback-only proposal)
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container=$(docker ps --filter 'name=supabase_db_' --format '{{.ID}}' | head -n 1)
+          test -n "$db_container"
+          folder=docs/development/release-approval-invalidation-v1
+          { echo 'begin;'; cat "$folder/forward.review.sql" "$folder/fixture.review.sql"; echo 'rollback;'; } | docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres
+          test "$(docker exec "$db_container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "select md5(prosrc) from pg_proc where oid='canon.sideworld_guard_release_v1()'::regprocedure")" = 4a7b614e3d474eef166f5351ecd33bb6
       - name: Stop disposable stack
         if: always()
         run: supabase stop --no-backup
