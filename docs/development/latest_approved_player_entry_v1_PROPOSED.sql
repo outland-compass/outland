@@ -91,4 +91,81 @@ begin
   raise exception 'Null actor must not resolve a release';
  end if;
 end $$;
+CREATE OR REPLACE FUNCTION public.sideworld_private_release_editor_save_v1(
+  p_actor uuid, p_release uuid, p_expected_hash text,
+  p_document jsonb, p_new_hash text
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE r canon.quest_releases; meta jsonb; before_preview jsonb; after_preview jsonb; gen bigint;
+BEGIN
+  IF p_actor IS NULL OR p_release IS NULL OR NOT EXISTS(
+    SELECT 1 FROM shared.user_roles u WHERE u.user_id=p_actor
+      AND u.role::text IN ('OWNER','ADMIN')
+  ) THEN RETURN jsonb_build_object('kind','unavailable'); END IF;
+  IF p_expected_hash IS NULL OR p_expected_hash !~ '^[0-9a-f]{64}
+     OR p_new_hash IS NULL OR p_new_hash !~ '^[0-9a-f]{64}
+     OR p_document IS NULL OR jsonb_typeof(p_document)<>'object'
+     OR pg_column_size(p_document)>250000 OR p_document->>'contractVersion'<>'1'
+  THEN RETURN jsonb_build_object('kind','invalid'); END IF;
+  SELECT * INTO r FROM canon.quest_releases WHERE id=p_release FOR UPDATE;
+  IF NOT FOUND OR r.visibility NOT IN ('private','private_qa') THEN
+    RETURN jsonb_build_object('kind','unavailable');
+  END IF;
+  IF r.engine_content_hash<>p_expected_hash THEN
+    RETURN jsonb_build_object('kind','conflict');
+  END IF;
+  IF r.document=p_document AND r.engine_content_hash=p_new_hash THEN
+    RETURN jsonb_build_object('kind','unchanged','contentHash',r.engine_content_hash);
+  END IF;
+  -- A changed document and changed hash are required together by the
+  -- canonical release guard; never weaken that guard here.
+  IF r.document=p_document OR r.engine_content_hash=p_new_hash THEN
+    RETURN jsonb_build_object('kind','invalid');
+  END IF;
+  -- A private content save may carry forward ONLY an already-valid catalog
+  -- approval of this exact release, with its public projection unchanged.
+  IF r.visibility='private' AND r.document->>'screenModelVersion'='1'
+    AND p_document->>'screenModelVersion'='1' THEN
+    SELECT d.catalog_metadata INTO meta FROM canon.quest_drafts d
+      WHERE d.id=r.source_draft_id FOR UPDATE;
+    IF meta->>'visibility'='private-preview'
+      AND meta->>'previewReleaseId'=r.id::text
+      AND meta->>'sourceRevision'=r.source_revision::text
+      AND meta->>'approvedBy' IS NOT NULL AND meta->>'approvedAt' IS NOT NULL
+      AND meta->>'generation' ~ '^[0-9]{1,18}
+  RETURN jsonb_build_object('kind','saved','releaseId',r.id,
+     'revision',r.source_revision,'contentHash',p_new_hash);
+END
+$fn$; THEN
+      gen:=(meta->>'generation')::bigint;
+      -- Serialize against concurrent cover rights or status changes.
+      IF meta->>'coverAssetId' IS NOT NULL THEN
+        PERFORM 1 FROM canon.quest_visual_assets WHERE id=(meta->>'coverAssetId')::uuid FOR SHARE;
+      END IF;
+      before_preview:=canon.catalog_projection_v1(r.source_draft_id,r.source_revision,r.id,
+        meta->>'slug','private-preview',meta->>'publicTeaser',(meta->>'coverAssetId')::uuid,meta->'publicTrailer');
+      IF before_preview->>'fingerprint' IS DISTINCT FROM meta->>'approvedFingerprint' THEN
+        before_preview:=NULL;
+      END IF;
+    END IF;
+  END IF;
+  UPDATE canon.quest_releases SET document=p_document,engine_content_hash=p_new_hash
+    WHERE id=r.id;
+  IF before_preview IS NOT NULL THEN
+    after_preview:=canon.catalog_projection_v1(r.source_draft_id,r.source_revision,r.id,
+      meta->>'slug','private-preview',meta->>'publicTeaser',(meta->>'coverAssetId')::uuid,meta->'publicTrailer');
+    IF after_preview IS NOT NULL AND after_preview->'entry'=before_preview->'entry'
+       AND after_preview->>'fingerprint' IS NOT NULL THEN
+      UPDATE canon.quest_drafts SET catalog_metadata=meta||jsonb_build_object(
+        'approvedFingerprint',after_preview->>'fingerprint','generation',gen+1)
+      WHERE id=r.source_draft_id AND catalog_metadata=meta;
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('kind','saved','releaseId',r.id,
+     'revision',r.source_revision,'contentHash',p_new_hash);
+END
+$fn$;
+revoke all on function public.sideworld_private_release_editor_save_v1(uuid,uuid,text,jsonb,text) from public,anon,authenticated;
+grant execute on function public.sideworld_private_release_editor_save_v1(uuid,uuid,text,jsonb,text) to service_role;
 commit;
