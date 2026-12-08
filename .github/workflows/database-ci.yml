@@ -93,6 +93,10 @@ jobs:
           # Optional marketing artwork reuses the existing local catalog and private bucket.
           docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/catalog_artwork_v1_PROPOSED.sql
           docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/verify-sideworld-catalog-artwork-v1.sql
+          # Test against the same catalog prerequisites already deployed in production.
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/latest_approved_player_entry_v1_PROPOSED.sql
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/verify-sideworld-latest-approved-entry-v1.sql
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/latest_approved_player_entry_v1_ROLLBACK.sql
           docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/catalog_artwork_v1_ROLLBACK.sql
           # Rehearse exact rollback only after the synthetic fixture has rolled back.
           docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < docs/development/consumer_catalog_editorial_v1_ROLLBACK.sql
