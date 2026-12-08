@@ -7,19 +7,24 @@ returns uuid
 language sql stable security definer
 set search_path = ''
 as $function$
- select approved.id
+ select case
+   -- Explicit QA/unlisted private links retain their existing exact-version semantics.
+   when current_release.visibility='private_qa'
+     or coalesce(d.catalog_metadata->>'visibility','')<>'private-preview'
+   then current_release.id
+   else (
+     select approved.id from canon.quest_releases approved
+     where approved.id=public.sideworld_catalog_resolve_v1(p_actor,d.catalog_metadata->>'slug')
+       and approved.source_draft_id=d.id and approved.visibility='private'
+       and approved.document->>'contractVersion'='1'
+       and approved.document->>'screenModelVersion'='1'
+   ) end
  from canon.quest_releases current_release
  join canon.quest_drafts d on d.id=current_release.source_draft_id
- join canon.quest_releases approved on approved.id=public.sideworld_catalog_resolve_v1(p_actor,d.catalog_metadata->>'slug')
-   and approved.source_draft_id=d.id
  where p_actor is not null
    and current_release.id=p_release_id
-   and current_release.visibility='private'
+   and current_release.visibility in ('private','private_qa')
    and player.can_use_release_v1(p_actor,current_release.id)
-   and approved.visibility='private'
-   and approved.source_revision>=current_release.source_revision
-   and approved.document->>'contractVersion'='1'
-   and approved.document->>'screenModelVersion'='1'
 $function$;
 revoke all on function public.sideworld_player_latest_approved_release_v1(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.sideworld_player_latest_approved_release_v1(uuid,uuid) to service_role;
