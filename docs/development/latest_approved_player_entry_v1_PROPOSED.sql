@@ -103,8 +103,8 @@ BEGIN
     SELECT 1 FROM shared.user_roles u WHERE u.user_id=p_actor
       AND u.role::text IN ('OWNER','ADMIN')
   ) THEN RETURN jsonb_build_object('kind','unavailable'); END IF;
-  IF p_expected_hash IS NULL OR p_expected_hash !~ '^[0-9a-f]{64}
-     OR p_new_hash IS NULL OR p_new_hash !~ '^[0-9a-f]{64}
+  IF p_expected_hash IS NULL OR p_expected_hash !~ '^[0-9a-f]{64}$'
+     OR p_new_hash IS NULL OR p_new_hash !~ '^[0-9a-f]{64}$'
      OR p_document IS NULL OR jsonb_typeof(p_document)<>'object'
      OR pg_column_size(p_document)>250000 OR p_document->>'contractVersion'<>'1'
   THEN RETURN jsonb_build_object('kind','invalid'); END IF;
@@ -133,11 +133,7 @@ BEGIN
       AND meta->>'previewReleaseId'=r.id::text
       AND meta->>'sourceRevision'=r.source_revision::text
       AND meta->>'approvedBy' IS NOT NULL AND meta->>'approvedAt' IS NOT NULL
-      AND meta->>'generation' ~ '^[0-9]{1,18}
-  RETURN jsonb_build_object('kind','saved','releaseId',r.id,
-     'revision',r.source_revision,'contentHash',p_new_hash);
-END
-$fn$; THEN
+      AND meta->>'generation' ~ '^[0-9]{1,18}$' THEN
       gen:=(meta->>'generation')::bigint;
       -- Serialize against concurrent cover rights or status changes.
       IF meta->>'coverAssetId' IS NOT NULL THEN
