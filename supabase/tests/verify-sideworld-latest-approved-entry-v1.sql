@@ -61,8 +61,13 @@ begin
  update canon.quest_drafts set revision=2 where id=d;
  insert into canon.quest_draft_revisions(draft_id,revision,document,diagnostics,edited_by)
  values(d,2,doc,'[]',actor);
+ -- Simulate historical coexistence only in this rollback-only disposable test.
+ -- Current production guard rightly forbids creating a second canonical authority.
+ -- Never weaken the production guard or use this setup outside isolated fixtures.
+ alter table canon.quest_releases disable trigger sideworld_release_v1_guard;
  insert into canon.quest_releases(id,source_draft_id,source_revision,document,engine_content_hash,visibility,created_by)
  values(r2,d,2,doc,repeat('d',64),'private',actor);
+ alter table canon.quest_releases enable trigger sideworld_release_v1_guard;
  if public.sideworld_player_latest_approved_release_v1(actor,r) is distinct from r
  then raise exception 'Unapproved newer release selected'; end if;
  p:=public.sideworld_catalog_preview_v1(actor,d,2,r2,slug,'private-preview','Reviewed public copy');
@@ -76,6 +81,11 @@ begin
  if res->>'kind'<>'saved' or public.sideworld_catalog_resolve_v1(actor,slug) is not null
  or public.sideworld_player_latest_approved_release_v1(actor,r) is not null
  then raise exception 'Changed public copy was silently approved'; end if;
+ -- Subsequent private-only edit must not resurrect an already-invalid public approval.
+ select document into doc from canon.quest_releases where id=r2;
+ res:=public.sideworld_private_release_editor_save_v1(actor,r2,repeat('e',64),doc||jsonb_build_object('privateCopy','another correction'),repeat('f',64));
+ if res->>'kind'<>'saved' or public.sideworld_catalog_resolve_v1(actor,slug) is not null
+ then raise exception 'Stale approval resurrected'; end if;
  raise notice 'PASS latest approved resolver, private carry-forward, public invalidation and authorization';
 end $test$;
 rollback;
