@@ -37,7 +37,7 @@ from canon.quest_draft_revisions where draft_id='cc600000-0000-4000-8000-0000000
 do $test$
 declare actor uuid:='cc100000-0000-4000-8000-000000000001'; player uuid:='cc100000-0000-4000-8000-000000000002';
  d uuid:='cc600000-0000-4000-8000-000000000001'; rel uuid:='cc800000-0000-4000-8000-000000000001';
- sha text:=repeat('d',64); asset uuid; fp text; before_doc jsonb; after_doc jsonb; denied boolean;
+ sha text:=repeat('d',64); asset uuid; fp text; state jsonb; next_state jsonb; new_sha text:=repeat('e',64); before_doc jsonb; after_doc jsonb; denied boolean;
 begin
  if has_function_privilege('anon','public.sideworld_catalog_poster_register_v1(uuid,uuid,integer,text,integer,integer,boolean)','EXECUTE')
  or has_function_privilege('authenticated','public.sideworld_catalog_poster_register_v1(uuid,uuid,integer,text,integer,integer,boolean)','EXECUTE')
@@ -60,6 +60,16 @@ begin
  fp:=public.sideworld_catalog_preview_v1(actor,d,1,null,'catalog-poster-fixture','coming-soon','Poster fixture',asset)#>>'{candidate,fingerprint}';
  if public.sideworld_catalog_commit_v1(actor,d,1,null,'catalog-poster-fixture','coming-soon','Poster fixture',0,fp,asset)->>'kind' is distinct from 'committed' then raise exception 'Catalog publication failed'; end if;
  if public.sideworld_catalog_list_v1(null,100)::text not like '%/api/public/catalog/cover/catalog-poster-fixture%' then raise exception 'Poster not projected'; end if;
+ state:=public.sideworld_catalog_poster_state_v1(actor,d);
+ if state->>'kind' is distinct from 'ready' or state#>>'{cover,assetId}' is distinct from asset::text then raise exception 'Gateway inventory missing'; end if;
+ if public.sideworld_catalog_poster_state_v1(player,d)->>'kind' is distinct from 'unavailable' then raise exception 'Gateway unauthorized read'; end if;
+ insert into storage.objects(bucket_id,name,metadata) values('sideworld-quest-media',d::text||'/r1/'||new_sha||'.webp','{"size":123456}');
+ denied:=false; begin perform public.sideworld_catalog_poster_publish_v1(actor,d,1,new_sha,1024,1536,true,0,state->>'catalogFingerprint'); exception when others then denied:=true; end;
+ if not denied then raise exception 'Stale gateway CAS accepted'; end if;
+ next_state:=public.sideworld_catalog_poster_publish_v1(actor,d,1,new_sha,1024,1536,true,1,state->>'catalogFingerprint');
+ if next_state#>>'{cover,sha256}' is distinct from new_sha or next_state->>'generation' is distinct from '2' then raise exception 'Gateway replacement failed'; end if;
+ if (select catalog_metadata->>'publicTeaser' from canon.quest_drafts where id=d) is distinct from 'Poster fixture' or (select catalog_metadata->>'visibility' from canon.quest_drafts where id=d) is distinct from 'coming-soon' then raise exception 'Gateway changed listing copy or visibility'; end if;
+ if has_function_privilege('authenticated','public.sideworld_catalog_poster_state_v1(uuid,uuid)','EXECUTE') or has_function_privilege('anon','public.sideworld_catalog_poster_publish_v1(uuid,uuid,integer,text,integer,integer,boolean,bigint,text)','EXECUTE') then raise exception 'Gateway grant leaked'; end if;
  select document into after_doc from canon.quest_draft_revisions where draft_id=d and revision=1;
  if before_doc is distinct from after_doc or (select engine_content_hash from canon.quest_releases where id=rel) is distinct from repeat('a',64) then raise exception 'Gameplay changed'; end if;
 end $test$;
