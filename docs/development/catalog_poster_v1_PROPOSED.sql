@@ -41,3 +41,61 @@ begin
 end $$;
 revoke all on function public.sideworld_catalog_poster_register_v1(uuid,uuid,integer,text,integer,integer,boolean) from public,anon,authenticated;
 grant execute on function public.sideworld_catalog_poster_register_v1(uuid,uuid,integer,text,integer,integer,boolean) to service_role;
+
+-- Machine gateway reads only safe catalog state. No draft/release document.
+create or replace function public.sideworld_catalog_poster_state_v1(p_actor uuid,p_draft uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare d canon.quest_drafts; m jsonb; a canon.quest_visual_assets; c jsonb;
+begin
+ if not exists(select 1 from shared.user_roles where user_id=p_actor and role::text in ('OWNER','ADMIN'))
+ then return jsonb_build_object('kind','unavailable'); end if;
+ select * into d from canon.quest_drafts where id=p_draft and status='draft';
+ if not found then return jsonb_build_object('kind','unavailable'); end if;
+ m:=d.catalog_metadata;
+ if coalesce(m->>'visibility','') not in ('coming-soon','private-preview')
+ or coalesce(m->>'approvedFingerprint','') !~ '^[a-f0-9]{64}$'
+ or coalesce(m->>'generation','') !~ '^[0-9]+$'
+ then return jsonb_build_object('kind','unavailable'); end if;
+ if m ? 'coverAssetId' then
+  select * into a from canon.quest_visual_assets where id=(m->>'coverAssetId')::uuid and draft_id=p_draft
+  and visual_role='cover' and approval_status='approved' and mime_type='image/webp';
+  if not found then return jsonb_build_object('kind','unavailable'); end if;
+  c:=jsonb_build_object('assetId',a.id,'revision',a.revision,'sha256',a.source_sha256,'width',a.width,'height',a.height);
+ end if;
+ return jsonb_build_object('kind','ready','revision',d.revision,'generation',(m->>'generation')::bigint,
+ 'catalogFingerprint',m->>'approvedFingerprint','cover',c);
+end $$;
+revoke all on function public.sideworld_catalog_poster_state_v1(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_poster_state_v1(uuid,uuid) to service_role;
+
+-- Compare-and-swap only the selected poster; preserve visibility, copy, slug,
+-- release authority, trailer and separately approved artwork.
+create or replace function public.sideworld_catalog_poster_publish_v1(
+ p_actor uuid,p_draft uuid,p_revision integer,p_sha256 text,p_width integer,p_height integer,
+ p_confirmed boolean,p_expected_generation bigint,p_expected_fingerprint text
+) returns jsonb language plpgsql security definer set search_path='' as $$
+declare d canon.quest_drafts; m jsonb; state jsonb; a uuid; candidate jsonb; result jsonb; source_revision integer; release_id uuid;
+begin
+ if p_confirmed is distinct from true or not exists(select 1 from shared.user_roles where user_id=p_actor and role::text in ('OWNER','ADMIN'))
+ then raise exception 'Admin and rights confirmation required'; end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_actor::text,7));
+ select * into d from canon.quest_drafts where id=p_draft and status='draft' for update;
+ if not found or d.revision is distinct from p_revision then raise exception 'Stale draft'; end if;
+ state:=public.sideworld_catalog_poster_state_v1(p_actor,p_draft);
+ if state->>'kind' is distinct from 'ready' or (state->>'generation')::bigint is distinct from p_expected_generation
+ or state->>'catalogFingerprint' is distinct from p_expected_fingerprint then raise exception 'Stale catalog'; end if;
+ m:=d.catalog_metadata;
+ a:=public.sideworld_catalog_poster_register_v1(p_actor,p_draft,p_revision,p_sha256,p_width,p_height,p_confirmed);
+ if m->>'coverAssetId'=a::text then return public.sideworld_catalog_poster_state_v1(p_actor,p_draft); end if;
+ source_revision:=(m->>'sourceRevision')::integer;
+ release_id:=(m->>'previewReleaseId')::uuid;
+ candidate:=public.sideworld_catalog_preview_v1(p_actor,p_draft,source_revision,release_id,m->>'slug',m->>'visibility',
+ m->>'publicTeaser',a,m->'publicTrailer');
+ if candidate->>'kind' is distinct from 'ok' then raise exception 'Catalog preview unavailable'; end if;
+ result:=public.sideworld_catalog_commit_v1(p_actor,p_draft,source_revision,release_id,m->>'slug',m->>'visibility',
+ m->>'publicTeaser',p_expected_generation,candidate#>>'{candidate,fingerprint}',a,m->'publicTrailer');
+ if result->>'kind' is distinct from 'committed' then raise exception 'Catalog commit refused'; end if;
+ return public.sideworld_catalog_poster_state_v1(p_actor,p_draft);
+end $$;
+revoke all on function public.sideworld_catalog_poster_publish_v1(uuid,uuid,integer,text,integer,integer,boolean,bigint,text) from public,anon,authenticated;
+grant execute on function public.sideworld_catalog_poster_publish_v1(uuid,uuid,integer,text,integer,integer,boolean,bigint,text) to service_role;
