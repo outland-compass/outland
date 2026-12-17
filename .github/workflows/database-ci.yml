@@ -462,3 +462,8 @@ jobs:
             sleep 1
           done
           cat forward.review.sql acceptance.review.sql | docker exec -i rehearsal psql -X -v ON_ERROR_STOP=1 -U postgres
+          cat authority.review.sql recovery-fixture.review.sql isolation.review.sql | docker exec -i rehearsal psql -X -v ON_ERROR_STOP=1 -U postgres
+          docker exec rehearsal pg_dump -U postgres -Fc --schema=olympus -f /tmp/registry.dump postgres
+          docker exec rehearsal createdb -U postgres recovered
+          docker exec rehearsal pg_restore --exit-on-error --single-transaction -U postgres -d recovered /tmp/registry.dump
+          docker exec -i rehearsal psql -X -v ON_ERROR_STOP=1 -U postgres -d recovered < isolation.review.sql
