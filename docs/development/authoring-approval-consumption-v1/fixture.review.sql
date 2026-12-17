@@ -1,5 +1,8 @@
 -- Disposable transaction: all sequential mutations and assertions are rolled back.
 BEGIN;
+CREATE FUNCTION canon.approval_test_delay_save() RETURNS trigger LANGUAGE plpgsql AS $delay$
+BEGIN PERFORM pg_sleep(4); RETURN NEW; END
+$delay$;
 DO $qa$
 DECLARE c jsonb; d jsonb; r jsonb; result jsonb; a uuid; target uuid; other jsonb;
 BEGIN
@@ -26,6 +29,21 @@ BEGIN
  OR public.sideworld_private_authoring_approved_save_v1(c,canon.approval_test_document(1,'before'))->>'kind' IS DISTINCT FROM 'invalid'
  THEN RAISE EXCEPTION 'invalid, unauthorized, stale, expired, or no-op request accepted'; END IF;
  IF EXISTS (SELECT 1 FROM canon.authoring_approval_receipts) THEN RAISE EXCEPTION 'failed request consumed approval'; END IF;
+ -- Simulate an additional delay inside the existing editor; expiry after its
+ -- internal write must also abort the mutation. This trigger is fixture-only.
+ CREATE TRIGGER fixture_approval_delay BEFORE UPDATE ON canon.quest_releases
+ FOR EACH ROW EXECUTE FUNCTION canon.approval_test_delay_save();
+ other:=c||jsonb_build_object('issuedAt',floor(extract(epoch from clock_timestamp()))::bigint-1,
+   'expiresAt',floor(extract(epoch from clock_timestamp()))::bigint+3);
+ BEGIN
+   PERFORM public.sideworld_private_authoring_approved_save_v1(other,d);
+   RAISE EXCEPTION 'expected expiry during delegated save';
+ EXCEPTION WHEN raise_exception THEN
+   IF SQLERRM<>'Approval expired during canonical save' THEN RAISE; END IF;
+ END;
+ DROP TRIGGER fixture_approval_delay ON canon.quest_releases;
+ IF NOT EXISTS(SELECT 1 FROM canon.quest_releases WHERE id=target AND engine_content_hash=repeat('a',64))
+ OR EXISTS(SELECT 1 FROM canon.authoring_approval_receipts) THEN RAISE EXCEPTION 'late expiry left a mutation'; END IF;
  -- Force the receipt insert to fail AFTER the canonical save. A subtransaction must undo both.
  ALTER TABLE canon.authoring_approval_receipts ADD CONSTRAINT fixture_force_receipt_failure CHECK (approval_id<>'ab900000-0000-4000-8000-000000000001');
  BEGIN
