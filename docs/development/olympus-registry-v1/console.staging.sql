@@ -67,6 +67,8 @@ begin
      order by version desc),'[]'::jsonb) into result from olympus.versions where agent=input#>>'{}';
  elsif action='create' and jsonb_typeof(input)='object'
    and input-array['id','name','team','job','mandate','supervisor']='{}'::jsonb and octet_length(input::text)<8192 then
+   -- Run the hierarchy check before returning to the unprivileged caller.
+   set constraints olympus.acyclic immediate;
    result:=jsonb_build_object('revision',olympus.create_draft(input->>'id',input->>'name',input->>'team',
      input->>'job',input->>'mandate',nullif(input->>'supervisor','')));
  elsif action='edit' and jsonb_typeof(input)='object'
