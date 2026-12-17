@@ -133,6 +133,10 @@ BEGIN
        AND q.source_draft_id=draft_id AND q.source_revision=rev AND q.visibility=r.visibility
        AND q.document=p_document AND q.engine_content_hash=p->>'resultHash')
   THEN RAISE EXCEPTION 'Approved save postcondition failed'; END IF;
+  -- The delegated editor can itself wait on catalog/media locks. If expiry
+  -- passed during that call, abort the whole transaction rather than consume.
+  at_time:=clock_timestamp();
+  IF extract(epoch from at_time)>=expires THEN RAISE EXCEPTION 'Approval expired during canonical save'; END IF;
   -- Same transaction. Any receipt failure aborts the save as well; never ignore a PK violation.
   INSERT INTO canon.authoring_approval_receipts(approval_id,claims_digest,document_digest,actor_id,requester_id,
     draft_id,release_id,revision,operation,base_hash,result_hash,expires_at,consumed_at)
