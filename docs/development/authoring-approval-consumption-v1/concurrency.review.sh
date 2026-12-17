@@ -27,6 +27,19 @@ await_state() {
 { echo 'begin;'; cat docs/development/reviewed-private-fork-v1/forward.review.sql "$folder/forward.review.sql" "$folder/setup.review.sql"; echo 'commit;'; } | sql
 sql < "$folder/fixture.review.sql"
 eq "$(sql -c 'select count(*) from canon.authoring_approval_receipts')" 0
+# Rehearse the actually deployed catalog-aware canonical save and projection.
+# Install the already-reviewed catalog proposal only on disposable CI, then
+# overlay the exact production function snapshots and exercise the new wrapper
+# in a transaction that rolls back all fixture rows and snapshot definitions.
+legacy_save_hash=$(sql -c "select md5(pg_get_functiondef('public.sideworld_private_release_editor_save_v1(uuid,uuid,text,jsonb,text)'::regprocedure))")
+sql < docs/development/consumer_catalog_editorial_v1_PROPOSED.sql
+{ echo 'begin;'; cat "$folder/production-functions.snapshot.review.sql" "$folder/production-catalog.fixture.review.sql"; echo 'rollback;'; } | sql
+eq "$(sql -c 'select count(*) from canon.authoring_approval_receipts')" 0
+eq "$(sql -c "select md5(pg_get_functiondef('public.sideworld_private_release_editor_save_v1(uuid,uuid,text,jsonb,text)'::regprocedure))")" "$legacy_save_hash"
+eq "$(sql -c "select count(*) from canon.quest_drafts where id='ab600000-0000-4000-8000-000000000006'")" 0
+sql < docs/development/consumer_catalog_editorial_v1_ROLLBACK.sql
+eq "$(sql -c "select count(*) from information_schema.columns where table_schema='canon' and table_name='quest_drafts' and column_name='catalog_metadata'")" 0
+echo 'PASS: production function compatibility fixture rolled back and original CI baseline restored'
 # Freeze exact claims and candidates separately from worker sessions so each
 # retries byte-equivalent JSONB even if wall-clock seconds change.
 sql <<'SQL'
