@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/**'
+      - 'docs/development/olympus-registry-v1/**'
       - 'scripts/legacy-cleanup/**'
       - '.github/workflows/database-ci.yml'
       - 'docs/development/consumer_catalog_editorial_v1_PROPOSED.sql'
@@ -442,3 +443,22 @@ jobs:
       - name: Stop disposable stack
         if: always()
         run: supabase stop --no-backup
+
+  olympus-registry-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test isolated registry on PostgreSQL 17
+        working-directory: docs/development/olympus-registry-v1
+        run: |
+          set -euo pipefail
+          docker run -d --network none --name rehearsal -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+          trap 'docker rm -f rehearsal' EXIT
+          for i in {1..60}; do
+            docker exec rehearsal pg_isready -U postgres -h 127.0.0.1 && break
+            sleep 1
+          done
+          cat forward.review.sql acceptance.review.sql | docker exec -i rehearsal psql -X -v ON_ERROR_STOP=1 -U postgres
