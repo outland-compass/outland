@@ -8,6 +8,7 @@ on:
       - 'scripts/legacy-cleanup/**'
       - '.github/workflows/database-ci.yml'
       - 'docs/development/consumer_catalog_editorial_v1_PROPOSED.sql'
+      - 'docs/development/authoring-approval-consumption-v1/**'
       - 'scripts/generate-db-types.mjs'
       - 'scripts/sideworld/player-runtime-*.mjs'
   workflow_dispatch:
@@ -146,6 +147,9 @@ jobs:
           folder=docs/development/release-approval-invalidation-v1
           { echo 'begin;'; cat "$folder/forward.review.sql" "$folder/fixture.review.sql"; echo 'rollback;'; } | docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres
           test "$(docker exec "$db_container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "select md5(prosrc) from pg_proc where oid='canon.sideworld_guard_release_v1()'::regprocedure")" = 4a7b614e3d474eef166f5351ecd33bb6
+      - name: Rehearse atomic approval consumption on disposable stack
+        shell: bash
+        run: bash docs/development/authoring-approval-consumption-v1/concurrency.review.sh
       - name: Stop disposable stack
         if: always()
         run: supabase stop --no-backup
