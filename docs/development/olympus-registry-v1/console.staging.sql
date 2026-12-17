@@ -17,9 +17,9 @@ create table olympus_console.founder (id uuid primary key);
 insert into olympus_console.founder select user_id from shared.user_roles where role='OWNER';
 alter table olympus_console.founder enable row level security;
 create policy founder_gate on olympus_console.founder for select to olympus_console_executor using(true);
-grant usage on schema olympus_console,olympus,auth,public to olympus_console_executor;
+grant usage on schema olympus_console,olympus,public to olympus_console_executor;
 grant select on olympus_console.founder to olympus_console_executor;
-grant execute on function auth.uid(),public.has_app_role(public.app_role[]) to olympus_console_executor;
+grant execute on function public.has_app_role(public.app_role[]) to olympus_console_executor;
 grant select on olympus.teams,olympus.agents,olympus.versions to olympus_console_executor;
 grant insert on olympus.agents,olympus.versions,olympus.events to olympus_console_executor;
 grant update(revision,published,state,policy_epoch) on olympus.agents to olympus_console_executor;
@@ -37,12 +37,22 @@ create policy append_version on olympus.versions for insert to olympus_console_e
 create policy read_revoke on olympus.permissions for select to olympus_console_executor using(true);
 create policy revoke_only on olympus.permissions for delete to olympus_console_executor using(true);
 create policy append_audit on olympus.events for insert to olympus_console_executor with check(true);
+-- PostgREST sets the verified JWT subject. Match the staging auth.uid() source
+-- without requiring schema auth access for a new role. The live OWNER check
+-- independently resolves auth.uid() inside the existing has_app_role function.
+create function olympus_console.subject_id() returns uuid language sql stable security invoker
+ set search_path='' as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),
+  nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+$$;
+revoke all on function olympus_console.subject_id() from public,anon,authenticated,service_role;
+grant execute on function olympus_console.subject_id() to olympus_console_executor;
 alter table olympus.events add column actor uuid;
 create function olympus_console.attribute_event() returns trigger language plpgsql security invoker
  set search_path='' as $$
 begin
  if current_user='olympus_console_executor' then
-   new.actor:=auth.uid();
+   new.actor:=olympus_console.subject_id();
    if new.actor is null then raise exception 'missing actor'; end if;
  end if;
  return new;
@@ -54,7 +64,7 @@ create function olympus_console.dispatch(action text,input jsonb) returns jsonb 
  set search_path=pg_catalog,pg_temp as $$
 declare result jsonb;
 begin
- if auth.uid() is null or not exists(select 1 from olympus_console.founder where id=auth.uid())
+ if olympus_console.subject_id() is null or not exists(select 1 from olympus_console.founder where id=olympus_console.subject_id())
     or public.has_app_role(array['OWNER']::public.app_role[]) is not true then
     raise exception 'owner required' using errcode='42501';
  end if;
