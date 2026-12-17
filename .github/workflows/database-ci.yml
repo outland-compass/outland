@@ -468,3 +468,5 @@ jobs:
           docker exec rehearsal createdb -U postgres recovered
           docker exec rehearsal pg_restore --exit-on-error --single-transaction -U postgres -d recovered /tmp/registry.dump
           docker exec -i rehearsal psql -X -v ON_ERROR_STOP=1 -U postgres -d recovered < isolation.review.sql
+          docker exec rehearsal createdb -U postgres console_test
+          cat forward.review.sql console.fixture.sql console.staging.sql console.verify.sql | docker exec -i rehearsal psql -X -v ON_ERROR_STOP=1 -U postgres -d console_test
