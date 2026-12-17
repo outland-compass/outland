@@ -11,7 +11,11 @@ The bootstrap snapshot is immutable import evidence, not a runtime fallback. Pre
 ## Restricted channel and restore rehearsal
 After the empty-installation acceptance suite, apply authority.review.sql in a disposable PostgreSQL cluster only. The policy reader owns a private, fixed-search-path function. It is not a login, has no BYPASSRLS and may select only required columns. The separate decision role may invoke that one function. No login credentials or memberships are created. Do not grant the reader role to a service account.
 
-Database CI tests a synthetic grant, revocation and published version using recovery-fixture.review.sql and isolation.review.sql. It dumps olympus and restores into a fresh database in the same isolated cluster, then reruns isolation checks. Cluster roles already exist in this exercise. This is not proof of recovery from a production backup or a full cluster loss.
+Database CI uses two network-isolated PostgreSQL 17 containers with independent data volumes. The source holds two synthetic identities, one suspended and one with a read grant. The recovery server starts with no OLYMPUS roles. CI recreates the two restricted NOLOGIN roles explicitly, restores the schema archive in one transaction and runs isolation.review.sql to verify the original access decisions and published profile.
+
+The source also suspends the remaining identity after the dump. Before any client could connect, replay.review.sql applies that suspension to the recovered copy, rejects stale replay and verifies that the former read grant is denied. CI compares identity state, revisions, policy epochs, publication pointers and ordered audit actions on both servers.
+
+This is a synthetic registry exercise. Production recovery still requires an independently verified backup, role inventory, a trusted record of changes after the backup and a separate isolated restore. Keep clients disconnected until all revocations are reconciled. If the event history is incomplete, keep execution disabled.
 
 ## Shared staging (separate from disposable role tests)
 Only staging.py may package the reviewed schema for the named shared staging project. Match the project reference and name independently before sending any SQL. The ledger guard is an additional drift check. Use the migration API in one transaction. Keep the role and synthetic fixture scripts out of this deployment. Record the returned migration version and applied SQL checksum. Do not use a blanket migration push, or copy the staging ledger guard to production.
