@@ -113,8 +113,8 @@ BEGIN
     INTO scope_slugs FROM universe.universes u, canon.franchises f, canon.series s, geo.cities c
     WHERE u.id=d.universe_id AND f.id=d.franchise_id AND s.id=d.series_id AND c.id=d.city_id;
   scope_ids:=jsonb_build_object('universeId',d.universe_id,'franchiseId',d.franchise_id,'seriesId',d.series_id,'cityId',d.city_id);
-  IF scope_slugs IS DISTINCT FROM sc OR r.document->'scope' IS DISTINCT FROM scope_ids
-     OR p_document->'scope' IS DISTINCT FROM scope_ids
+  IF scope_slugs IS DISTINCT FROM sc OR NOT coalesce(r.document->'scope' @> scope_ids,false)
+     OR p_document->'scope' IS DISTINCT FROM r.document->'scope'
   THEN RETURN jsonb_build_object('kind','unavailable'); END IF;
   IF r.engine_content_hash IS DISTINCT FROM p->>'baseHash' THEN RETURN jsonb_build_object('kind','conflict'); END IF;
   IF r.document=p_document THEN RETURN jsonb_build_object('kind','invalid'); END IF;
