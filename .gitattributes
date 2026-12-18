@@ -1,0 +1,6 @@
+# SQL must stay byte-identical to the SQL recorded in the Supabase migration
+# ledgers and to the hashes CI checks (audited Git blobs, function-body md5).
+# Shell scripts must run under bash. Keep both LF on every platform, including
+# Windows checkouts with core.autocrlf=true. Other files keep the default.
+*.sql text eol=lf
+*.sh text eol=lf
