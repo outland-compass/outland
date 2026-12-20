@@ -1,5 +1,7 @@
 # Claude Code instructions — OUTLAND repository / SIDEWORLD work
 
+**SIDEWORLD · Production-first.** Hosted staging is an exceptional last resort. Require it only for a specific material risk that local tests, CI, a disposable restore and an isolated preview cannot safely resolve. Document that gap and the smallest test with a pass condition in the issue or PR. Hold only the affected action. Preserve all security, CI, recovery and production approval requirements.
+
 ## Scope and authority
 This repository currently hosts OUTLAND OS and COMPASS. SIDEWORLD Studio lives in `outland-compass/sideworld_studio`; do not re-add a Studio app here. This repository keeps the shared Supabase migrations the Studio relies on. SIDEWORLD is a NEW independent consumer platform for location-based adventures; OUTLAND is ONE optional universe on SIDEWORLD, not SIDEWORLD's parent. SIGNAL is a gameplay/lore trigger; The Parallel is a deeper narrative concept. Never rename the existing OUTLAND OS operational product to SIDEWORLD or assume the existing OUTLAND Platform Master Plan describes the new cross-universe SIDEWORLD ownership model.
 

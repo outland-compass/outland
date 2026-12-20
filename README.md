@@ -1,5 +1,7 @@
 # OUTLAND
 
+**SIDEWORLD · Production-first.** Hosted staging is an exceptional last resort. Require it only for a specific material risk that local tests, CI, a disposable restore and an isolated preview cannot safely resolve. Document that gap and the smallest test with a pass condition in the issue or PR. Hold only the affected action. Preserve all security, CI, recovery and production approval requirements.
+
 OUTLAND is the platform root. COMPASS Property Radar is its first module.
 
 ## Local setup
