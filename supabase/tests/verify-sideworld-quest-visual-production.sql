@@ -40,3 +40,27 @@ begin
 end $$;
 
 select 'PASS: private asset, job and release-binding access is service-only with no data mutations' as result;
+
+-- Exercise both installed checks directly without reserving jobs or writing assets.
+do $test$
+declare
+  tbl regclass;
+  expr text;
+  sample text;
+  accepted boolean;
+begin
+  foreach tbl in array array['canon.quest_visual_jobs'::regclass, 'canon.quest_visual_assets'::regclass] loop
+    select pg_get_expr(c.conbin,c.conrelid) into strict expr
+    from pg_constraint c join pg_class r on r.oid=c.conrelid
+    where c.conrelid=tbl and c.conname=r.relname || '_brief_id_check'
+      and c.contype='c' and c.convalidated;
+    foreach sample in array array['RM-A01','a_2.x-9',repeat('Z',128),'','a/b','two words',repeat('A',129)] loop
+      execute format('select %s from (select $1::text as brief_id) sample_row',expr)
+        into accepted using sample;
+      if accepted is distinct from (sample in ('RM-A01','a_2.x-9',repeat('Z',128))) then
+        raise exception 'Unexpected brief ID validation for % on %',sample,tbl;
+      end if;
+    end loop;
+  end loop;
+end
+$test$;
