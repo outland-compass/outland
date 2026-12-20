@@ -143,3 +143,7 @@ The CLI applies **each migration in its own transaction**. A failing migration l
 | Password exposed | `Close-StagingSession`, then rotate the staging database password in the Supabase dashboard. |
 
 Afterwards, `git worktree remove C:\deploy\outland-sideworld-1b`. Keep the backup outside Git until the deployment has been accepted.
+
+## Database changes
+
+For database work, inspect the existing model and callers first. Reuse schemas and tables, keep one authoritative owner per responsibility and keep Olympus data in `olympus`. Use one model across environments and never name schemas by version. Document the need for any new schema and obtain Darko’s explicit architectural approval before creating it. Preserve RLS, least privilege and rollback.

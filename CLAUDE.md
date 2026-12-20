@@ -46,3 +46,9 @@ The two additive `infrastructure.bases` foundation/backfill migrations are deplo
 
 ## Legacy Universe V0 cleanup — CLOSED (2026-10-06)
 `20261004140102_retire_legacy_universe_v0.sql` removed `universe.nodes/frontiers/spots` and the four Passport columns. It is deployed and validated on staging and production, and PR #31 is merged (`f6ec8a7`). Do not rework it unless a new regression proves it necessary. Base/audit records are now the only copy of the node data: never run `scripts/staging/sideworld-1b-rollback.sql` (it refuses), and never `migration repair --status reverted` the cleanup while its file is in the repository. `universe.set_updated_at` remains for the Passport journey trigger.
+
+## Database design and reuse
+
+Inspect the live schema read-only, migration history, grants, policies and application callers before proposing DDL. Reuse existing schemas and tables where their semantics and access rules match. Give each responsibility one authoritative implementation. Keep Olympus data in `olympus` and reference canonical SIDEWORLD records by ID. Keep one logical model across environments. Version migrations and API contracts, never schemas. A new schema requires a documented reason and Darko’s explicit architectural approval.
+
+Preserve least privilege, RLS, existing data and OUTLAND compatibility. Prove isolation and rollback locally. Require PR checks before merge and separate explicit approval before a production change. Verify backup and restore readiness before production database migrations.

@@ -159,3 +159,9 @@ The earlier `core.universes` / possible `core.worlds` proposal is superseded.
 The older OUTLAND-scoped statement that `shared.worlds` must remain the single World identity for every future SIDEWORLD concern is also superseded.
 
 That statement remains understandable in historical OUTLAND OS documents, but it must not override this SIDEWORLD architecture.
+
+## Database design and reuse
+
+Inspect the live schema read-only, migration history, grants, policies and application callers before proposing DDL. Reuse existing schemas and tables where their semantics and access rules match. Give each responsibility one authoritative implementation. Keep Olympus data in `olympus` and reference canonical SIDEWORLD records by ID. Keep one logical model across environments. Version migrations and API contracts, never schemas. A new schema requires a documented reason and Darko’s explicit architectural approval.
+
+Preserve least privilege, RLS, existing data and OUTLAND compatibility. Prove isolation and rollback locally. Require PR checks before merge and separate explicit approval before a production change. Verify backup and restore readiness before production database migrations.
