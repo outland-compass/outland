@@ -24,3 +24,7 @@ on conflict do nothing;
 ## Verification
 
 Run `npm run db:verify:schema` and `npm run db:verify:workflow-security` after a successful local reset. The workflow/security script runs inside a transaction and rolls back its test records.
+
+## Database changes
+
+For database work, inspect the existing model and callers first. Reuse schemas and tables, keep one authoritative owner per responsibility and keep Olympus data in `olympus`. Use one model across environments and never name schemas by version. Document the need for any new schema and obtain Darko’s explicit architectural approval before creating it. Preserve RLS, least privilege and rollback.

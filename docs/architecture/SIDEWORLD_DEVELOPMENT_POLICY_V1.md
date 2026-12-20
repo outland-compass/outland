@@ -45,3 +45,9 @@ Maximize development speed and learning while keeping production risk controlled
 This policy changes the **delivery workflow**, not SIDEWORLD's canonical product/data model. SIDEWORLD is the independent platform; OUTLAND is one Universe and has existing operational dependencies. Current architecture authority remains documented in `docs/architecture/README.md` and the canonical architecture documents it references.
 
 Keep the existing staging environment available for selective safety testing. Do not automatically deploy database migrations to production simply because a PR was merged.
+
+## Database design and reuse
+
+Inspect the live schema read-only, migration history, grants, policies and application callers before proposing DDL. Reuse existing schemas and tables where their semantics and access rules match. Give each responsibility one authoritative implementation. Keep Olympus data in `olympus` and reference canonical SIDEWORLD records by ID. Keep one logical model across environments. Version migrations and API contracts, never schemas. A new schema requires a documented reason and Darko’s explicit architectural approval.
+
+Preserve least privilege, RLS, existing data and OUTLAND compatibility. Prove isolation and rollback locally. Require PR checks before merge and separate explicit approval before a production change. Verify backup and restore readiness before production database migrations.
