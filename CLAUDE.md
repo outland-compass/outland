@@ -48,3 +48,6 @@ The two additive `infrastructure.bases` foundation/backfill migrations are deplo
 
 ## Legacy Universe V0 cleanup — CLOSED (2026-10-06)
 `20261004140102_retire_legacy_universe_v0.sql` removed `universe.nodes/frontiers/spots` and the four Passport columns. It is deployed and validated on staging and production, and PR #31 is merged (`f6ec8a7`). Do not rework it unless a new regression proves it necessary. Base/audit records are now the only copy of the node data: never run `scripts/staging/sideworld-1b-rollback.sql` (it refuses), and never `migration repair --status reverted` the cleanup while its file is in the repository. `universe.set_updated_at` remains for the Passport journey trigger.
+
+## OLYMPUS • Ops #20
+The agent registry belongs in a private database. The bootstrap files are frozen import evidence. The current staging scope permits an additive, disabled registry rehearsal on outland-staging only. Keep production, the standalone gateway, the private Media Gateway and mission execution unchanged. Never promote the staging-only migration guard to production. A production release requires its own parity, backup, recovery, QA and exact founder approval.
