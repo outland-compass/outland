@@ -1,5 +1,8 @@
 begin;
 update player.creator_program set enabled=false;
+do $restore$
+begin
+ if to_regprocedure('public.sideworld_catalog_resolve_v1(uuid,text)') is not null then
 CREATE OR REPLACE FUNCTION public.sideworld_catalog_resolve_v1(p_actor uuid, p_slug text)
  RETURNS uuid
  LANGUAGE sql
@@ -22,6 +25,7 @@ AS $function$
    and player.can_use_release_v1(p_actor,r.id)
 $function$
 ;
+end if; end $restore$;
 CREATE OR REPLACE FUNCTION player.can_use_release_v1(p_actor uuid, p_release uuid)
  RETURNS boolean
  LANGUAGE sql

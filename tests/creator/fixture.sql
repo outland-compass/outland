@@ -22,3 +22,5 @@ insert into canon.quest_releases(id,source_draft_id,visibility) select md5('r'||
 insert into canon.quest_drafts select source_draft_id,jsonb_build_object('previewReleaseId',id,'slug','quest-'||row_number() over(),
 'visibility','private-preview','approvedAt',now(),'approvedBy','tester','approvedFingerprint','sample') from canon.quest_releases;
 create function player.can_use_release_v1(p_actor uuid,p_release uuid) returns boolean language sql as $$select false$$;
+create function public.sideworld_catalog_resolve_v1(p_actor uuid,p_slug text) returns uuid language sql as $$ select null::uuid $$;
+revoke all on function public.sideworld_catalog_resolve_v1(uuid,text) from public,anon,authenticated;

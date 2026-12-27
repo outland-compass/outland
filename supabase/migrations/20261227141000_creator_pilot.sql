@@ -43,7 +43,19 @@ alter table player.creator_events enable row level security;
 revoke all on player.creator_program,player.creator_selection,player.creator_profiles,
  player.creator_invites,player.creator_events from public,anon,authenticated,service_role;
 
--- Requires the pre-existing Player and catalog migrations.
+-- Some clean OUTLAND installations do not have the separate consumer catalog
+-- package. Never expose a substitute resolver or grant access in that case.
+do $install$
+begin
+ if to_regprocedure('public.sideworld_catalog_resolve_v1(uuid,text)') is null then
+   if exists(select from pg_attribute where attrelid='canon.quest_drafts'::regclass and attname='catalog_metadata' and not attisdropped) then
+     raise exception 'Incomplete consumer catalog installation';
+   end if;
+   create function player.creator_catalog_release_v1(p_slug text) returns uuid
+     language sql stable set search_path='' as $missing$ select null::uuid $missing$;
+   revoke all on function player.creator_catalog_release_v1(text) from public,anon,authenticated,service_role;
+   return;
+ end if;
 -- Share the original resolver's full catalog checks, without calling the access
 -- predicate recursively. The helper is internal and never returns quest data.
 CREATE OR REPLACE FUNCTION player.creator_catalog_release_v1(p_slug text)
@@ -78,6 +90,8 @@ AS $function$
  select r from player.creator_catalog_release_v1(p_slug) r
  where p_actor is not null and player.can_use_release_v1(p_actor,r)
 $function$;
+end $install$;
+
 CREATE OR REPLACE FUNCTION player.can_use_release_v1(p_actor uuid, p_release uuid)
  RETURNS boolean
  LANGUAGE sql
