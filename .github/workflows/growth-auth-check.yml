@@ -1,0 +1,23 @@
+name: Growth isolated Auth
+on:
+  pull_request:
+    paths: ['.github/workflows/growth-auth-check.yml','tests/growth-auth-check.mjs']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.119.0
+      - name: Local only, no mail service
+        run: supabase start -x studio,inbucket,storage-api,imgproxy,realtime,edge-runtime,logflare,vector,supavisor
+      - name: Exercise GoTrue, PostgREST, founder isolation and sync
+        run: node tests/growth-auth-check.mjs
+      - if: always()
+        run: supabase stop --no-backup
