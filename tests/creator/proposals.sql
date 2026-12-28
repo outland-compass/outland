@@ -35,5 +35,7 @@ begin
  assert public.sideworld_creator_v2(a,f)->>'error'='conflict';
  r:=public.olympus_creator_briefs()->0;
  assert length(r->>'baseline')=64 and r-'baseline'=p->'idea';
+ delete from player.creator_profiles where actor_id=b;
+ assert public.olympus_creator_briefs()='[]'::jsonb;
 end $$;
 rollback;

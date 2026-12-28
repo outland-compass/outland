@@ -1,7 +1,7 @@
 begin;
 -- One first quest per creator. A returned idea can be revised, a forwarded one is immutable.
-create table player.creator_proposals(
- actor_id uuid primary key references player.creator_profiles(actor_id) on delete restrict,
+create table if not exists player.creator_proposals(
+ actor_id uuid primary key references player.creator_profiles(actor_id) on delete cascade,
  id uuid not null unique default gen_random_uuid(),
  city text not null check(length(city) between 1 and 80),
  story text not null check(length(story) between 1 and 800),
@@ -71,17 +71,17 @@ return player.creator_dashboard_v2(p_actor,p_request);
 revoke all on function public.sideworld_creator_v2(uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.sideworld_creator_v2(uuid,jsonb) to service_role;
 
-create function olympus.creator_briefs() returns jsonb language plpgsql security definer set search_path='' as $$
+create function player.creator_briefs() returns jsonb language plpgsql security definer set search_path='' as $$
 begin
  perform olympus.founder_roster();
  return coalesce((select jsonb_agg(jsonb_build_object('city',city,'story',story,'places',places,'clue',clue,
    'baseline',encode(sha256(convert_to(jsonb_build_array(id,revision,city,story,places,clue)::text,'UTF8')),'hex'))
    order by updated_at desc) from player.creator_proposals where state='forwarded'),'[]');
 end $$;
-revoke all on function olympus.creator_briefs() from public,anon,service_role;
-grant execute on function olympus.creator_briefs() to authenticated;
+revoke all on function player.creator_briefs() from public,anon,service_role;
+grant execute on function player.creator_briefs() to authenticated;
 create function public.olympus_creator_briefs() returns jsonb language sql security invoker set search_path=''
-return olympus.creator_briefs();
+return player.creator_briefs();
 revoke all on function public.olympus_creator_briefs() from public,anon,service_role;
 grant execute on function public.olympus_creator_briefs() to authenticated;
 commit;
