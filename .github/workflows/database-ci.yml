@@ -205,7 +205,7 @@ jobs:
           mv supabase/migrations/*_sideworld_visual_variants_v1.sql supabase/migrations/*_sideworld_private_prologue_films.sql supabase/migrations/*_sideworld_film_source.sql supabase/migrations/*_sideworld_character_voice.sql supabase/migrations/*_sideworld_studio_quest_relationships.sql supabase/migrations/*_sideworld_studio_character_context.sql supabase/migrations/*_sideworld_account_private_release_v1.sql supabase/migrations/*_sideworld_consumer_library_read_v1.sql /tmp/sideworld-controlled-deployment/
           # Add cross-quest location media only after the historical geo schema is present.
           mv supabase/migrations/*_sideworld_location_reference_media_v1.sql /tmp/sideworld-controlled-deployment/
-          mv supabase/migrations/*_sideworld_group_runtime_v1.sql /tmp/sideworld-controlled-deployment/
+          mv supabase/migrations/*_sideworld_group_runtime_v1.sql supabase/migrations/*_player_adventure_feedback.sql /tmp/sideworld-controlled-deployment/
           # New post-Player V3 is excluded from this precisely pinned 38-version Player V1 baseline.
           mv supabase/migrations/*_sideworld_location_intelligence_v3.sql /tmp/sideworld-controlled-deployment/
           supabase db reset --local --no-seed
@@ -274,7 +274,7 @@ jobs:
           mv supabase/migrations/*_sideworld_visual_variants_v1.sql supabase/migrations/*_sideworld_private_prologue_films.sql supabase/migrations/*_sideworld_film_source.sql supabase/migrations/*_sideworld_character_voice.sql supabase/migrations/*_sideworld_studio_quest_relationships.sql supabase/migrations/*_sideworld_studio_character_context.sql supabase/migrations/*_sideworld_account_private_release_v1.sql supabase/migrations/*_sideworld_consumer_library_read_v1.sql /tmp/player-runtime-pending/
           # Add cross-quest location media only after the historical geo schema is present.
           mv supabase/migrations/*_sideworld_location_reference_media_v1.sql /tmp/player-runtime-pending/
-          mv supabase/migrations/*_sideworld_group_runtime_v1.sql /tmp/player-runtime-pending/
+          mv supabase/migrations/*_sideworld_group_runtime_v1.sql supabase/migrations/*_player_adventure_feedback.sql /tmp/player-runtime-pending/
           mv supabase/migrations/*_sideworld_location_intelligence_v3.sql /tmp/player-runtime-pending/
           supabase db reset --local --no-seed
           db_container=$(docker ps --filter 'name=supabase_db_' --format '{{.ID}}' | head -n 1)
@@ -339,7 +339,7 @@ jobs:
           mv supabase/migrations/*_sideworld_visual_variants_v1.sql supabase/migrations/*_sideworld_private_prologue_films.sql supabase/migrations/*_sideworld_film_source.sql supabase/migrations/*_sideworld_character_voice.sql supabase/migrations/*_sideworld_studio_quest_relationships.sql supabase/migrations/*_sideworld_studio_character_context.sql supabase/migrations/*_sideworld_account_private_release_v1.sql supabase/migrations/*_sideworld_consumer_library_read_v1.sql /tmp/player-runtime-pending/
           # Add cross-quest location media only after the historical geo schema is present.
           mv supabase/migrations/*_sideworld_location_reference_media_v1.sql /tmp/player-runtime-pending/
-          mv supabase/migrations/*_sideworld_group_runtime_v1.sql /tmp/player-runtime-pending/
+          mv supabase/migrations/*_sideworld_group_runtime_v1.sql supabase/migrations/*_player_adventure_feedback.sql /tmp/player-runtime-pending/
           mv supabase/migrations/*_sideworld_location_intelligence_v3.sql /tmp/player-runtime-pending/
           # The actual staging has eight recorded migrations. Start with precisely
           # those eight on an EMPTY disposable local database, without final seed.
@@ -405,7 +405,7 @@ jobs:
           mv supabase/migrations/*_sideworld_visual_variants_v1.sql supabase/migrations/*_sideworld_private_prologue_films.sql supabase/migrations/*_sideworld_film_source.sql supabase/migrations/*_sideworld_character_voice.sql supabase/migrations/*_sideworld_studio_quest_relationships.sql supabase/migrations/*_sideworld_studio_character_context.sql supabase/migrations/*_sideworld_account_private_release_v1.sql supabase/migrations/*_sideworld_consumer_library_read_v1.sql /tmp/pending/
           # Add cross-quest location media only after the historical geo schema is present.
           mv supabase/migrations/*_sideworld_location_reference_media_v1.sql /tmp/pending/
-          mv supabase/migrations/*_sideworld_group_runtime_v1.sql /tmp/pending/
+          mv supabase/migrations/*_sideworld_group_runtime_v1.sql supabase/migrations/*_player_adventure_feedback.sql /tmp/pending/
           mv supabase/migrations/*_sideworld_location_intelligence_v3.sql /tmp/pending/
           supabase db reset --local --no-seed
           db_container=$(docker ps --filter 'name=supabase_db_' --format '{{.ID}}' | head -n 1)
