@@ -55,6 +55,16 @@ jobs:
             docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d feedback_fixture < "$script"
           done
           docker exec "$db_container" dropdb -U postgres feedback_fixture
+      - name: Exercise private media swap and rollback on a disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container=$(docker ps --filter 'name=supabase_db_' --format '{{.ID}}' | head -n 1)
+          docker exec "$db_container" createdb -U postgres -T template0 media_swap_fixture
+          for script in tests/media-swap/fixture.sql supabase/migrations/*_private_media_swap.sql tests/media-swap/check.sql supabase/rollback/private_media_swap.sql; do
+            docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d media_swap_fixture < "$script"
+          done
+          docker exec "$db_container" dropdb -U postgres media_swap_fixture
       - name: Verify pinned SIDEWORLD Player production preflight is read-only
         run: |
           node --version
