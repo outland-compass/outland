@@ -45,6 +45,16 @@ jobs:
             docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d creator_fixture < "$script"
           done
           docker exec "$db_container" dropdb -U postgres creator_fixture
+      - name: Exercise private adventure feedback and rollback on a disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container=$(docker ps --filter 'name=supabase_db_' --format '{{.ID}}' | head -n 1)
+          docker exec "$db_container" createdb -U postgres -T template0 feedback_fixture
+          for script in tests/feedback/fixture.sql supabase/migrations/*_player_adventure_feedback.sql tests/feedback/check.sql supabase/rollback/player_adventure_feedback.sql tests/feedback/rollback.sql; do
+            docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d feedback_fixture < "$script"
+          done
+          docker exec "$db_container" dropdb -U postgres feedback_fixture
       - name: Verify pinned SIDEWORLD Player production preflight is read-only
         run: |
           node --version
