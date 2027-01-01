@@ -56,3 +56,45 @@ begin
  update player.quest_runs set visibility='private_qa' where id=q.id;
  if not (public.sideworld_adventure_feedback_v1(q.actor,q.id,false,body) ? 'unavailable') then raise exception 'QA'; end if;
 end $$;
+
+-- Same actor and release, separate QA run with no persisted progress.
+do $$
+declare
+  q player.adventure_feedback; play uuid:=gen_random_uuid(); role_name text;
+  body jsonb; ans jsonb; v jsonb; prior jsonb; before_runs jsonb; before_feedback jsonb;
+begin
+  foreach role_name in array array['anon','authenticated','service_role'] loop
+    if has_table_privilege(role_name,'player.qa_adventure_feedback','SELECT,INSERT,UPDATE,DELETE') or
+       has_function_privilege(role_name,'public.sideworld_qa_adventure_feedback_v1(uuid,uuid,boolean,jsonb)','execute')
+       is distinct from (role_name='service_role') then raise exception 'QA grants'; end if;
+  end loop;
+  if not (select relrowsecurity from pg_class where oid='player.qa_adventure_feedback'::regclass)
+    then raise exception 'QA RLS'; end if;
+  select * into strict q from player.adventure_feedback where kind='rating';
+  select jsonb_agg(r order by id) into before_runs from player.quest_runs r;
+  select jsonb_agg(r order by tag) into before_feedback from player.adventure_feedback r;
+  body:=jsonb_build_object('versionId',q.release_id,'sequence',18,'stage','complete','kind','rating','device','mobile');
+  ans:='{"answer":{"stars":2,"reason":"Story","note":"QA","contact":false}}';
+  if public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body) is distinct from '{"saved":null,"catalogSlug":null}'::jsonb
+    or not (public.sideworld_qa_adventure_feedback_v1(gen_random_uuid(),play,false,body||ans) ? 'unavailable')
+    or not (public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,true,body||ans) ? 'unavailable')
+    or not (public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body||ans||jsonb_build_object('tag',q.tag)) ? 'conflict')
+    then raise exception 'QA boundaries'; end if;
+  update canon.quest_drafts set catalog_metadata='{"slug":"public-trail"}' where id=q.quest_id;
+  if public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body)->>'catalogSlug'
+    is distinct from 'public-trail' then raise exception 'QA public share'; end if;
+  v:=public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body||ans);
+  if v#>>'{saved,tag}' is null or public.sideworld_qa_adventure_feedback_v1(q.actor_id,gen_random_uuid(),false,body)->'saved' is distinct from v->'saved'
+    then raise exception 'QA read'; end if;
+  prior:=jsonb_build_object('tag',v#>>'{saved,tag}');
+  perform public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body||prior||jsonb_set(ans,'{answer,stars}','3'));
+  if not (public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body||prior||ans) ? 'conflict')
+    or (select count(*) from player.qa_adventure_feedback where stars=3)<>1 then raise exception 'QA edit'; end if;
+  body:=body||'{"kind":"report","stage":"puzzle","answer":{"stars":0,"reason":"Suggest an improvement","note":"Improve clue","contact":false}}'::jsonb;
+  perform public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body);
+  perform public.sideworld_qa_adventure_feedback_v1(q.actor_id,play,false,body);
+  if (select count(*) from player.qa_adventure_feedback)<>2
+    or (select jsonb_agg(r order by id) from player.quest_runs r) is distinct from before_runs
+    or (select jsonb_agg(r order by tag) from player.adventure_feedback r) is distinct from before_feedback
+    then raise exception 'QA isolation'; end if;
+end $$;

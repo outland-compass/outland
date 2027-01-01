@@ -10,3 +10,11 @@ create function public.sideworld_player_run_get_v1(uuid,uuid) returns jsonb lang
  select jsonb_build_object('actorId',actor,'versionId',release,'sequence',sequence,'status',status,'accessMode',visibility)
  from player.quest_runs where actor=$1 and id=$2
 $$;
+alter table canon.quest_releases add column visibility text default 'private';
+create function player.can_use_release_v1(uuid,uuid) returns boolean language sql as $$
+ select exists(select from player.quest_runs where actor=$1 and release=$2)
+$$;
+alter table canon.quest_drafts add column catalog_metadata jsonb;
+create function player.creator_catalog_release_v1(text) returns uuid language sql as $$
+ select id from canon.quest_releases where source_revision=2 and $1='public-trail'
+$$;
